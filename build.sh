@@ -7,7 +7,21 @@ cd "$ROOT_DIR"
 TARGET="${1:-all}"
 BIN_DIR="$ROOT_DIR/build/bin"
 WASM_OUT="$BIN_DIR/towncrier-streamjar.wasm"
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.3.0}"
+
+build_web() {
+    echo "==> Typechecking, testing, and bundling TypeScript overlay..."
+    (
+        cd "$ROOT_DIR/web"
+        if [ ! -d node_modules ]; then
+            npm ci
+        fi
+        npm run typecheck
+        npm test
+        npm run build
+    )
+    echo "✓ Web overlay built"
+}
 
 run_lint() {
     echo "==> Checking code modernizations (go fix --diff)..."
@@ -49,6 +63,9 @@ build_wasm() {
 }
 
 case "$TARGET" in
+    web)
+        build_web
+        ;;
     wasm)
         build_wasm
         ;;
@@ -59,6 +76,7 @@ case "$TARGET" in
         run_test
         ;;
     all)
+        build_web
         run_lint
         run_test
         build_wasm
@@ -67,7 +85,7 @@ case "$TARGET" in
         rm -rf "$ROOT_DIR/build" "$ROOT_DIR/dist"
         ;;
     *)
-        echo "Usage: ./build.sh [all|wasm|lint|test|clean]"
+        echo "Usage: ./build.sh [all|web|wasm|lint|test|clean]"
         exit 1
         ;;
 esac

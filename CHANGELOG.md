@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+### Added
+- **Streamlined Gem Styles & 5-Stop Luminance Palette Map (`v1`)**:
+  - Replaced separate skin/layout/tint/icon dropdowns with 5 simple controls under **OBS & Overlays → Gem Style & Custom Sheet**: **Gem Style** (`Default`, `Faceted Jewels`, `Pixel Arcade 8-Bit`, `Bezel Pins`, `Custom — 3×3 Shape Sheet`, `Custom — Single Gem`), **Custom Gem Image**, **Colorize Custom Gem**, **Show Icons & Gifts on Gems**, and **Template & ChatGPT Helper**.
+  - Added a 5-stop black → white luminance palette ramp engine (`outline → dark → base → light → specular`) mapping grayscale `3×3` sprite sheets into every platform's colors (including Twitch T2/T3 gold highlights and TikTok cyan highlights), all 5 Twitch Bit tiers, all 7 YouTube Super Chat tiers, Kick Coin, gifts, community events, and fizzy bubbles.
+  - Bundled 3 lightweight built-in grayscale `3×3` skins (`crystal.png`, `pixel.png`, `bezel.png`), the `1024×1024` grayscale template (`streamjar-gems-v1-3x3.png`), an interactive local helper page (`gem-helper.html`), and updated `docs/custom-gems.md` with copy-paste ChatGPT prompts.
+- **TypeScript overlay migration**: Ported `internal/plugin/assets/jar.js` to modular strict TypeScript under `web/src/` bundled via `esbuild`, with automated Vitest unit tests wired into `build.sh`, CI, and release workflows.
+
+### Fixed
+- New drops now ignore jar shake impulses until they fall below the vessel's rim (`rim_y`), preventing incoming tokens from being knocked sideways in mid-air before entering the jar.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

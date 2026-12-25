@@ -21,9 +21,11 @@ const (
 	sessionKVKey     = "session_drops_v1"
 	lastSessionKVKey = "last_session_drops_v1"
 	customCupKVKey   = "custom_cup_v1"
+	customGemsKVKey  = "custom_gems_v1"
 
 	standaloneOverlayURL = "http://127.0.0.1:8765" + overlayBasePath + "index.html?widget=streamjar"
 	customCupHelperURL   = "http://127.0.0.1:8765" + overlayBasePath + "custom-cup-helper.html"
+	gemHelperURL         = "http://127.0.0.1:8765" + overlayBasePath + "gem-helper.html"
 )
 
 // Version is stamped at build time via -ldflags in build.sh.
@@ -52,6 +54,10 @@ type customCupKV struct {
 	FrontRaw string `json:"front_raw"`
 }
 
+type customGemsKV struct {
+	SheetRaw string `json:"sheet_raw"`
+}
+
 // StreamJarPlugin implements the TownCrier Stream Jar WASM overlay plugin.
 type StreamJarPlugin struct {
 	pluginsdk.BasePlugin
@@ -61,7 +67,8 @@ type StreamJarPlugin struct {
 	cfg             Config
 	customBack      customCupAsset
 	customFront     customCupAsset
-	assetVersion uint64
+	customGemSheet  customCupAsset
+	assetVersion    uint64
 
 	sessionID     int64
 	drops         []RecordedDrop
@@ -119,6 +126,17 @@ func likeModeSelectOptions() []*pluginv1.SelectOption {
 		{Label: "Off", Value: LikeModeOff},
 		{Label: "Heart Bubbles (Fizzy)", Value: LikeModeBubbles},
 		{Label: "Solid Heart Tokens", Value: LikeModeTokens},
+	}
+}
+
+func gemStyleSelectOptions() []*pluginv1.SelectOption {
+	return []*pluginv1.SelectOption{
+		{Label: "Default (Built-in Vector)", Value: GemStyleDefault},
+		{Label: "Faceted Jewels (Built-in)", Value: GemStyleCrystal},
+		{Label: "Pixel Arcade 8-Bit (Built-in)", Value: GemStylePixel},
+		{Label: "Bezel Pins (Built-in)", Value: GemStyleBezel},
+		{Label: "Custom — 3×3 Shape Sheet", Value: GemStyleCustom3x3},
+		{Label: "Custom — Single Gem", Value: GemStyleCustomSingle},
 	}
 }
 
@@ -251,6 +269,13 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 					{Key: "custom_wall_inset_pct", Label: "Custom Wall Inset", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(16), MinValue: 5, MaxValue: 35, Step: 1, Unit: "%"},
 					{Key: "custom_top_y_pct", Label: "Custom Rim Top Y", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(26), MinValue: 15, MaxValue: 60, Step: 1, Unit: "%"},
 					{Key: "custom_bottom_y_pct", Label: "Custom Floor Y", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(88), MinValue: 65, MaxValue: 95, Step: 1, Unit: "%"},
+
+					// Gem Style & Custom Sheet
+					{Key: "gem_style", Label: "Gem Style", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT, Section: "Gem Style & Custom Sheet", DefaultValue: strVal(def.GemStyle), Options: gemStyleSelectOptions(), Help: "Built-in styles are 3×3 grayscale sheets dynamically colored via each event's black→white palette. Pick Custom to use your uploaded image below."},
+					{Key: "custom_gem_sheet", Label: "Custom Gem Image", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, Section: "Gem Style & Custom Sheet", FileExtensions: []string{".png", ".webp", ".svg", ".jpg", ".jpeg", ".gif"}, Placeholder: "Choose streamjar-gems-v1-3x3.png or a single gem PNG/SVG...", Help: "Used when Gem Style is Custom — 3×3 Shape Sheet or Custom — Single Gem."},
+					{Key: "custom_gem_colorize", Label: "Colorize Custom Gem (Black→White Palette)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Gem Style & Custom Sheet", DefaultValue: boolVal(def.CustomGemColorize), Help: "ON for grayscale sheets (maps black→white into every platform, Bit & Super Chat palette). OFF to keep your upload's original colors."},
+					{Key: "custom_gem_icons", Label: "Show Icons & Gifts on Gems", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Gem Style & Custom Sheet", DefaultValue: boolVal(def.CustomGemIcons), Help: "Layers platform logos, gift bows, glyphs, and TikTok/YouTube gift images on top of your gems."},
+					{Key: "gem_helper_url", Label: "Template & ChatGPT Helper", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_LINK, Section: "Gem Style & Custom Sheet", DefaultValue: linkVal(gemHelperURL, "Open Gem Template & Helper"), Help: "Download the 3×3 grayscale PNG template, view the 9-cell map, and copy the ChatGPT prompt."},
 				},
 			},
 		},
@@ -306,6 +331,7 @@ func (p *StreamJarPlugin) Init(h *pluginsdk.Host) error {
 	}
 
 	p.loadCustomCupFromKV()
+	p.loadCustomGemsFromKV()
 	p.loadSessionFromKV()
 	p.loadLastSessionFromKV()
 	p.upgradeAndEnrichSessionDrops(h)
@@ -770,6 +796,7 @@ func (p *StreamJarPlugin) broadcastState() {
 		"asset_version":  fmt.Sprintf("%s-%d", p.instanceID, p.assetVersion),
 		"config":         p.cfg,
 		"cup":            p.buildCupPayloadLocked(),
+		"gems":           p.buildGemsPayloadLocked(),
 		"total_events":   len(p.drops),
 		"session_tokens": p.collectSessionTokensLocked(),
 	}
@@ -784,6 +811,7 @@ func (p *StreamJarPlugin) broadcastConfig() {
 		"asset_version": fmt.Sprintf("%s-%d", p.instanceID, p.assetVersion),
 		"config":        p.cfg,
 		"cup":           p.buildCupPayloadLocked(),
+		"gems":          p.buildGemsPayloadLocked(),
 	}
 	p.mu.Unlock()
 	p.broadcastJSON("config", payload)
@@ -925,6 +953,57 @@ func (p *StreamJarPlugin) saveCustomCupToKV(backRaw, frontRaw string) {
 		return
 	}
 	_ = host.KVSet(customCupKVKey, raw)
+}
+
+func (p *StreamJarPlugin) loadCustomGemsFromKV() {
+	p.mu.Lock()
+	host := p.host
+	p.mu.Unlock()
+	if host == nil {
+		return
+	}
+	raw, found, err := host.KVGet(customGemsKVKey)
+	if err != nil || !found || len(raw) == 0 {
+		return
+	}
+	var kv customGemsKV
+	if json.Unmarshal(raw, &kv) != nil {
+		return
+	}
+	_ = p.applyCustomGemsRaw(kv.SheetRaw, false)
+}
+
+func (p *StreamJarPlugin) saveCustomGemsToKV(sheetRaw string) {
+	p.mu.Lock()
+	host := p.host
+	p.mu.Unlock()
+	if host == nil {
+		return
+	}
+	raw, err := json.Marshal(customGemsKV{SheetRaw: sheetRaw})
+	if err != nil {
+		return
+	}
+	_ = host.KVSet(customGemsKVKey, raw)
+}
+
+func (p *StreamJarPlugin) applyCustomGemsRaw(sheetRaw string, persist bool) error {
+	trimmed := strings.TrimSpace(sheetRaw)
+	kind, ct, body, extURL, err := SanitizeCustomImage(trimmed)
+	if err != nil {
+		return fmt.Errorf("custom gem sheet: %w", err)
+	}
+
+	p.mu.Lock()
+	p.cfg.CustomGemSheet = trimmed
+	p.customGemSheet = customCupAsset{kind: kind, contentType: ct, body: body, externalURL: extURL}
+	p.assetVersion++
+	p.mu.Unlock()
+
+	if persist {
+		p.saveCustomGemsToKV(trimmed)
+	}
+	return nil
 }
 
 func getArgFloat(a *pluginv1.ActionArgs, key string, fallback float64) float64 {

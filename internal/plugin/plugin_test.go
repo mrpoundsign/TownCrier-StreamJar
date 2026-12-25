@@ -793,3 +793,136 @@ func TestUpgradeLegacyKVDropsAndEventLogEmoteSpans(t *testing.T) {
 	require.Equal(t, "kick_coin", byID["ev-kick"].Shape)
 	require.Equal(t, "https://p16-webcast.tiktokcdn.com/rose.png", byID["ev-tt-gift"].ImageURL)
 }
+
+func TestCustomGemSheetSchemaAssetsPersistenceAndClear(t *testing.T) {
+	p := New()
+	m := p.Manifest()
+	require.Len(t, m.GetOverlayWidgets(), 1)
+	fields := make(map[string]*pluginv1.SettingField, len(m.GetOverlayWidgets()[0].GetStyleSchema()))
+	for _, f := range m.GetOverlayWidgets()[0].GetStyleSchema() {
+		fields[f.GetKey()] = f
+	}
+	for _, key := range []string{
+		"gem_style",
+		"custom_gem_sheet",
+		"custom_gem_colorize",
+		"custom_gem_icons",
+		"gem_helper_url",
+	} {
+		require.Contains(t, fields, key, "expected StyleSchema key %q", key)
+	}
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT, fields["gem_style"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, fields["custom_gem_sheet"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, fields["custom_gem_colorize"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, fields["custom_gem_icons"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_LINK, fields["gem_helper_url"].GetType())
+
+	// Embedded 3x3 template PNG and all 3 built-in grayscale skin PNGs served cleanly
+	for _, assetName := range []string{
+		"streamjar-gems-v1-3x3.png",
+		"skins/crystal.png",
+		"skins/pixel.png",
+		"skins/bezel.png",
+	} {
+		ct, body, found, err := p.GetOverlayAsset(assetName)
+		require.NoError(t, err, assetName)
+		require.True(t, found, assetName)
+		require.Equal(t, "image/png", ct, assetName)
+		require.Greater(t, len(body), 1024, assetName)
+		require.Equal(t, []byte{0x89, 'P', 'N', 'G'}, body[:4], assetName)
+	}
+
+	hct, hbody, hfound, herr := p.GetOverlayAsset("gem-helper.html")
+	require.NoError(t, herr)
+	require.True(t, hfound)
+	require.Contains(t, hct, "text/html")
+	require.Contains(t, string(hbody), "streamjar-gems-v1-3x3.png")
+
+	// Init with mock host and select built-in Pixel style
+	kv := make(map[string][]byte)
+	h := newMockHostHarness(t, p, kv)
+	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{
+		SupportedCapabilities: []string{"core.v1", "overlay.widgets.v2"},
+	}}})
+
+	skinVals := pluginsdk.SetSettingString(nil, "gem_style", GemStylePixel)
+	skinResp := h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
+		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: skinVals},
+	}})
+	require.True(t, skinResp.GetAck().GetOk())
+	skinCfgs := h.eventsByName("config")
+	require.NotEmpty(t, skinCfgs)
+	skinGems, ok := skinCfgs[len(skinCfgs)-1].payload["gems"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, GemStylePixel, skinGems["style"])
+	require.Equal(t, overlayBasePath+"skins/pixel.png", skinGems["sheet_url"])
+	require.Equal(t, true, skinGems["colorize"])
+	require.Equal(t, true, skinGems["icons"])
+
+	// Apply custom_3x3 with host media URL
+	hostMediaURL := "/plugins/" + PluginUUID + "/media/streamjar/custom_gem_sheet?v=feed1234"
+	vals := pluginsdk.SetSettingString(nil, "gem_style", GemStyleCustom3x3)
+	vals = pluginsdk.SetSettingString(vals, "custom_gem_sheet", hostMediaURL)
+	vals = pluginsdk.SetSettingBool(vals, "custom_gem_colorize", false)
+	vals = pluginsdk.SetSettingBool(vals, "custom_gem_icons", false)
+	resp := h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
+		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: vals},
+	}})
+	require.True(t, resp.GetAck().GetOk())
+
+	cfgs := h.eventsByName("config")
+	require.NotEmpty(t, cfgs)
+	gemsObj, ok := cfgs[len(cfgs)-1].payload["gems"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, GemStyleCustom3x3, gemsObj["style"])
+	require.Equal(t, hostMediaURL, gemsObj["sheet_url"])
+	require.Equal(t, false, gemsObj["colorize"])
+	require.Equal(t, false, gemsObj["icons"])
+	require.NotEmpty(t, h.kv[customGemsKVKey])
+
+	// Switch to custom_single + inline SVG served at /overlay/custom-gems and restored on reload
+	inlineSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#38bdf8"/></svg>`
+	vals2 := pluginsdk.SetSettingString(nil, "gem_style", GemStyleCustomSingle)
+	vals2 = pluginsdk.SetSettingString(vals2, "custom_gem_sheet", inlineSVG)
+	vals2 = pluginsdk.SetSettingBool(vals2, "custom_gem_colorize", true)
+	resp2 := h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
+		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: vals2},
+	}})
+	require.True(t, resp2.GetAck().GetOk())
+
+	act, abody, afound, aerr := p.GetOverlayAsset("custom-gems")
+	require.NoError(t, aerr)
+	require.True(t, afound)
+	require.Contains(t, act, "image/svg+xml")
+	require.Contains(t, string(abody), "<circle")
+
+	// Reload new instance with same KV + settings
+	p2 := New()
+	h2 := newMockHostHarness(t, p2, h.kv)
+	h2.settings = h.settings
+	h2.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{
+		SupportedCapabilities: []string{"core.v1", "overlay.widgets.v2"},
+	}}})
+	states := h2.eventsByName("state")
+	require.NotEmpty(t, states)
+	reloadedGems, ok := states[0].payload["gems"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, GemStyleCustomSingle, reloadedGems["style"])
+	require.Equal(t, overlayBasePath+"custom-gems", reloadedGems["sheet_url"])
+	require.Equal(t, true, reloadedGems["colorize"])
+	require.Equal(t, false, reloadedGems["icons"])
+
+	// Clearing custom_gem_sheet resets served asset and sheet_url
+	clearVals := pluginsdk.SetSettingString(nil, "custom_gem_sheet", "")
+	resp3 := h2.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
+		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: clearVals},
+	}})
+	require.True(t, resp3.GetAck().GetOk())
+	cfgs2 := h2.eventsByName("config")
+	require.NotEmpty(t, cfgs2)
+	clearedGems, ok := cfgs2[len(cfgs2)-1].payload["gems"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "", clearedGems["sheet_url"])
+	_, _, stillFound, _ := p2.GetOverlayAsset("custom-gems")
+	require.False(t, stillFound)
+}

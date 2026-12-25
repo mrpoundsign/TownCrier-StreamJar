@@ -20,7 +20,50 @@ var overlayCustomCupHelperHTML []byte
 //go:embed assets/vendor/matter.min.js
 var overlayMatterJS []byte
 
+//go:embed assets/streamjar-gems-v1-3x3.png
+var overlayDefaultGemSheet3x3PNG []byte
+
+//go:embed assets/gem-helper.html
+var overlayGemHelperHTML []byte
+
+//go:embed assets/skins/crystal.png
+var overlaySkinCrystalPNG []byte
+
+//go:embed assets/skins/pixel.png
+var overlaySkinPixelPNG []byte
+
+//go:embed assets/skins/bezel.png
+var overlaySkinBezelPNG []byte
+
 const overlayBasePath = "/plugins/" + PluginUUID + "/overlay/"
+
+type gemsPayload struct {
+	Style    string `json:"style"`
+	SheetURL string `json:"sheet_url"`
+	Colorize bool   `json:"colorize"`
+	Icons    bool   `json:"icons"`
+}
+
+func (p *StreamJarPlugin) buildGemsPayloadLocked() gemsPayload {
+	style := normalizeGemStyle(p.cfg.GemStyle)
+	out := gemsPayload{
+		Style:    style,
+		Colorize: p.cfg.CustomGemColorize,
+		Icons:    p.cfg.CustomGemIcons,
+	}
+	switch {
+	case isBuiltInGemStyle(style):
+		out.SheetURL = overlayBasePath + "skins/" + style + ".png"
+		out.Colorize = true
+	case isCustomGemStyle(style):
+		if p.customGemSheet.kind == "url" {
+			out.SheetURL = p.customGemSheet.externalURL
+		} else if len(p.customGemSheet.body) > 0 {
+			out.SheetURL = overlayBasePath + "custom-gems"
+		}
+	}
+	return out
+}
 
 type cupPayload struct {
 	ID          string  `json:"id"`
@@ -94,6 +137,24 @@ func (p *StreamJarPlugin) GetOverlayAsset(assetPath string) (string, []byte, boo
 			return "", nil, false, nil
 		}
 		return ct, body, true, nil
+	case "streamjar-gems-v1-3x3.png":
+		return "image/png", overlayDefaultGemSheet3x3PNG, true, nil
+	case "gem-helper.html":
+		return "text/html; charset=utf-8", overlayGemHelperHTML, true, nil
+	case "skins/crystal.png":
+		return "image/png", overlaySkinCrystalPNG, true, nil
+	case "skins/pixel.png":
+		return "image/png", overlaySkinPixelPNG, true, nil
+	case "skins/bezel.png":
+		return "image/png", overlaySkinBezelPNG, true, nil
+	case "custom-gems", "custom-gems.png", "custom-gems.svg", "custom-gems.webp":
+		p.mu.Lock()
+		ct, body := p.customGemSheet.contentType, p.customGemSheet.body
+		p.mu.Unlock()
+		if len(body) == 0 {
+			return "", nil, false, nil
+		}
+		return ct, body, true, nil
 	}
 
 	if strings.HasPrefix(clean, "cups/") && strings.HasSuffix(clean, ".svg") {
@@ -133,6 +194,7 @@ func (p *StreamJarPlugin) OnOverlayStyleChanged(req *pluginv1.OnOverlayStyleChan
 	prevTint := p.cfg.GlassTint
 	prevBack := p.cfg.CustomBackImage
 	prevFront := p.cfg.CustomFrontImage
+	prevGems := p.cfg.CustomGemSheet
 	p.cfg.ApplyOverlayStyle(vals)
 	if p.cfg.GlassTint != prevTint {
 		p.assetVersion++
@@ -158,11 +220,26 @@ func (p *StreamJarPlugin) OnOverlayStyleChanged(req *pluginv1.OnOverlayStyleChan
 		}
 	}
 
+	nextGems := prevGems
+	gemsChanged := false
+	if hasSetting(vals, "custom_gem_sheet") {
+		cand := strings.TrimSpace(pluginsdk.GetSettingString(vals, "custom_gem_sheet", ""))
+		if cand != prevGems {
+			nextGems = cand
+			gemsChanged = true
+		}
+	}
+
 	p.mu.Unlock()
 
 	if customChanged {
 		if err := p.applyCustomCupRaw(nextBack, nextFront, true); err != nil && host != nil {
 			host.Log(pluginv1.LogLevel_LOG_LEVEL_WARN, "Stream Jar custom cup rejected: "+err.Error())
+		}
+	}
+	if gemsChanged {
+		if err := p.applyCustomGemsRaw(nextGems, true); err != nil && host != nil {
+			host.Log(pluginv1.LogLevel_LOG_LEVEL_WARN, "Stream Jar custom gem sheet rejected: "+err.Error())
 		}
 	}
 

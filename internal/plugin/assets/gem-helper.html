@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Stream Jar — Gem Template &amp; ChatGPT Helper</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: rgba(56, 189, 248, 0.28);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-dark: #0284c7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 48px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Inter, system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  h1 { margin: 0; font-size: 1.7rem; }
+  h2 { margin: 0 0 8px; font-size: 1.12rem; }
+  p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border-radius: 9px;
+    border: 1px solid var(--accent);
+    background: var(--accent-dark);
+    color: #ffffff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .btn.secondary {
+    background: rgba(15, 23, 42, 0.7);
+    color: var(--accent);
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .ramp {
+    margin-top: 12px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid rgba(248, 250, 252, 0.25);
+    background: linear-gradient(90deg, #0a0a0a 0%, #484848 28%, #909090 56%, #d4d4d4 82%, #ffffff 100%);
+  }
+  .ramp-labels {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    margin-top: 6px;
+    font-size: 0.76rem;
+    color: var(--muted);
+    text-align: center;
+  }
+  .grid-map {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .cell {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 10px;
+    padding: 12px;
+    text-align: center;
+  }
+  .coord {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--accent);
+    background: rgba(56, 189, 248, 0.14);
+    border-radius: 6px;
+    padding: 2px 7px;
+    margin-bottom: 6px;
+  }
+  .cell strong { display: block; font-size: 0.92rem; }
+  .cell span { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+  .template-preview {
+    margin-top: 14px;
+    text-align: center;
+    background: repeating-conic-gradient(#1e293b 0% 25%, #0f172a 0% 50%) 50% / 20px 20px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .template-preview img { max-width: 280px; width: 100%; height: auto; display: inline-block; }
+  pre {
+    margin: 12px 0 0;
+    padding: 14px;
+    border-radius: 10px;
+    background: #0b1120;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    color: #e2e8f0;
+    font-size: 0.84rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .steps { margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: 0.92rem; }
+  .steps li { margin-bottom: 6px; }
+  #copy-status { color: #4ade80; font-size: 0.85rem; align-self: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Stream Jar — Gem Template &amp; ChatGPT Helper</h1>
+    <p>One simple <strong>3×3 grayscale shape sheet</strong> automatically colors every Twitch, YouTube, Kick, and TikTok event, all 5 Bit tiers, and all 7 Super Chat tiers using a 5-stop luminance palette map.</p>
+  </div>
+
+  <div class="card">
+    <h2>1. Download the 3×3 Grayscale Template</h2>
+    <p>Upload this transparent <code>1024×1024</code> PNG straight to ChatGPT (or edit it in Photoshop/Krita).</p>
+    <div class="btn-row">
+      <a id="download-btn" class="btn" download="streamjar-gems-v1-3x3.png" href="#">Download streamjar-gems-v1-3x3.png</a>
+      <a class="btn secondary" href="https://github.com/mrpoundsign/TownCrier-StreamJar/blob/main/docs/custom-gems.md" target="_blank" rel="noreferrer">Full Docs on GitHub</a>
+    </div>
+    <div class="template-preview">
+      <img id="template-img" alt="Stream Jar 3x3 Grayscale Template"/>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. How Black → White Maps to Event Colors</h2>
+    <p>When <strong>Colorize Custom Gem</strong> is checked, Stream Jar maps each pixel's brightness into every platform/tier's full palette:</p>
+    <div class="ramp" aria-label="Black to White Luminance Ramp"></div>
+    <div class="ramp-labels">
+      <div><strong>Black (0%)</strong><br/>Deep outline</div>
+      <div><strong>Dark (28%)</strong><br/>Rich shadow</div>
+      <div><strong>Mid (56%)</strong><br/>Main event color</div>
+      <div><strong>Light (82%)</strong><br/>Highlight / T3 gold / TikTok cyan</div>
+      <div><strong>White (100%)</strong><br/>Crisp specular glint</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. The 9 Shape Slots (<code>streamjar-gems-v1-3x3.png</code>)</h2>
+    <p>Any cell left transparent automatically falls back to the built-in shape.</p>
+    <div class="grid-map">
+      <div class="cell"><span class="coord">(0, 0)</span><strong>Circle Coin</strong><span>Subs, Super Chats, Follow, Channel Points, Watch Streak</span></div>
+      <div class="cell"><span class="coord">(1, 0)</span><strong>Gift Sub Square</strong><span>All 4 platforms' Gift Subs (+ gold bow)</span></div>
+      <div class="cell"><span class="coord">(2, 0)</span><strong>Bit Crystal</strong><span>All 5 Twitch Bit tiers</span></div>
+      <div class="cell"><span class="coord">(0, 1)</span><strong>Kick Coin</strong><span>Kick Kicks / Gifts (+ green K)</span></div>
+      <div class="cell"><span class="coord">(1, 1)</span><strong>Hex Gem</strong><span>YT Stickers/Gifts, TikTok Gifts, Share</span></div>
+      <div class="cell"><span class="coord">(2, 1)</span><strong>Heart</strong><span>Charity &amp; Like Tokens</span></div>
+      <div class="cell"><span class="coord">(0, 2)</span><strong>Shield</strong><span>Raids</span></div>
+      <div class="cell"><span class="coord">(1, 2)</span><strong>Fizzy Bubble</strong><span>Rising drink bubbles</span></div>
+      <div class="cell"><span class="coord">(2, 2)</span><strong>Octagon Gem</strong><span>Default fallback</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4. Copy-Paste ChatGPT Prompt</h2>
+    <p>Attach <code>streamjar-gems-v1-3x3.png</code> in ChatGPT and replace <code>[YOUR STYLE]</code>:</p>
+    <pre id="prompt-text">Redraw each of the 9 shapes in this exact 3x3 grid (1024x1024) in a pure grayscale [YOUR STYLE, e.g. faceted crystal / cute enamel pin / frosted glass / cozy potion / arcade pixel] style.
+
+Use the full black-to-white shading range so Stream Jar can automatically colorize every platform and tier:
+- Near-black for crisp outlines and deep crevices
+- Dark gray for shadow facets
+- Mid gray for the main body
+- Light gray for bright highlights and rims
+- Pure white for small specular sparkles
+
+Requirements:
+- Transparent PNG background (no checkerboard, no solid backdrop).
+- Exact 3x3 layout with NO grid lines, NO borders, and NO text or labels.
+- Keep each shape centered inside its cell with generous transparent padding.
+- Keep centers relatively uncluttered so platform logos and gift icons read clearly on top.</pre>
+    <div class="btn-row">
+      <button id="copy-btn" class="btn" type="button">Copy Prompt</button>
+      <span id="copy-status" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>5. Use It in TownCrier</h2>
+    <ol class="steps">
+      <li>Open <strong>Settings → OBS &amp; Overlays → Stream Jar → Gem Style &amp; Custom Sheet</strong>.</li>
+      <li>Set <strong>Gem Style</strong> to <strong>Custom — 3×3 Shape Sheet</strong> (or <strong>Custom — Single Gem</strong> for one image).</li>
+      <li>Pick your saved PNG/WebP/SVG in <strong>Custom Gem Image</strong>.</li>
+      <li>Leave <strong>Colorize Custom Gem</strong> checked for grayscale sheets, or uncheck it for full-color art.</li>
+    </ol>
+  </div>
+</div>
+<script>
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    var token = params.get('token') || '';
+    var tplURL = '/plugins/com.github.mrpoundsign.streamjar/overlay/streamjar-gems-v1-3x3.png' +
+      (token ? ('?token=' + encodeURIComponent(token)) : '');
+    var dl = document.getElementById('download-btn');
+    var img = document.getElementById('template-img');
+    if (dl) dl.href = tplURL;
+    if (img) img.src = tplURL;
+
+    var copyBtn = document.getElementById('copy-btn');
+    var statusEl = document.getElementById('copy-status');
+    var promptEl = document.getElementById('prompt-text');
+    if (copyBtn && promptEl) {
+      copyBtn.addEventListener('click', function () {
+        var text = promptEl.textContent || '';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            if (statusEl) statusEl.textContent = 'Copied!';
+            setTimeout(function () { if (statusEl) statusEl.textContent = ''; }, 2200);
+          });
+        }
+      });
+    }
+  })();
+</script>
+</body>
+</html>

@@ -14,6 +14,13 @@ const (
 	LikeModeOff     = "off"
 
 	CupCustom = "custom"
+
+	GemStyleDefault      = "default"
+	GemStyleCrystal      = "crystal"
+	GemStylePixel        = "pixel"
+	GemStyleBezel        = "bezel"
+	GemStyleCustom3x3    = "custom_3x3"
+	GemStyleCustomSingle = "custom_single"
 )
 
 // Config stores all runtime settings for the Stream Jar plugin.
@@ -34,6 +41,12 @@ type Config struct {
 	CustomWallInset     float64 `json:"custom_wall_inset"`
 	CustomTopY          float64 `json:"custom_top_y"`
 	CustomBottomY       float64 `json:"custom_bottom_y"`
+
+	// Gem style & custom 3x3/single grayscale sheet (raw image/URL stored separately in KV)
+	GemStyle          string `json:"gem_style"`
+	CustomGemSheet    string `json:"-"`
+	CustomGemColorize bool   `json:"custom_gem_colorize"`
+	CustomGemIcons    bool   `json:"custom_gem_icons"`
 
 	// Physics
 	Gravity      float64 `json:"gravity"`
@@ -84,6 +97,9 @@ func DefaultConfig() Config {
 		CustomWallInset:     0.16,
 		CustomTopY:          0.26,
 		CustomBottomY:       0.88,
+		GemStyle:            GemStyleDefault,
+		CustomGemColorize:   true,
+		CustomGemIcons:      true,
 		Gravity:             1.0,
 		Restitution:         0.35,
 		Friction:            0.25,
@@ -149,6 +165,8 @@ func (c *Config) Normalize() {
 		c.CustomBottomY = min(0.95, c.CustomTopY+0.20)
 	}
 
+	c.GemStyle = normalizeGemStyle(c.GemStyle)
+
 	c.Gravity = clampFloat(c.Gravity, 0.2, 3.0)
 	c.Restitution = clampFloat(c.Restitution, 0.0, 0.95)
 	c.Friction = clampFloat(c.Friction, 0.0, 1.0)
@@ -194,6 +212,31 @@ func normalizeLikeMode(raw string) string {
 	default:
 		return LikeModeOff
 	}
+}
+
+func normalizeGemStyle(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case GemStyleCrystal:
+		return GemStyleCrystal
+	case GemStylePixel:
+		return GemStylePixel
+	case GemStyleBezel:
+		return GemStyleBezel
+	case GemStyleCustom3x3:
+		return GemStyleCustom3x3
+	case GemStyleCustomSingle:
+		return GemStyleCustomSingle
+	default:
+		return GemStyleDefault
+	}
+}
+
+func isBuiltInGemStyle(style string) bool {
+	return style == GemStyleCrystal || style == GemStylePixel || style == GemStyleBezel
+}
+
+func isCustomGemStyle(style string) bool {
+	return style == GemStyleCustom3x3 || style == GemStyleCustomSingle
 }
 
 func normalizeHexColor(raw, fallback string) string {
@@ -281,6 +324,16 @@ func (c *Config) ApplySettingsMap(m *pluginv1.SettingsMap) {
 		c.CustomBottomY = pluginsdk.GetSettingNumber(m, "custom_bottom_y_pct", c.CustomBottomY*100) / 100.0
 	} else if hasSetting(m, "custom_bottom_y") {
 		c.CustomBottomY = pluginsdk.GetSettingNumber(m, "custom_bottom_y", c.CustomBottomY)
+	}
+
+	if hasSetting(m, "gem_style") {
+		c.GemStyle = pluginsdk.GetSettingString(m, "gem_style", c.GemStyle)
+	}
+	if hasSetting(m, "custom_gem_colorize") {
+		c.CustomGemColorize = pluginsdk.GetSettingBool(m, "custom_gem_colorize", c.CustomGemColorize)
+	}
+	if hasSetting(m, "custom_gem_icons") {
+		c.CustomGemIcons = pluginsdk.GetSettingBool(m, "custom_gem_icons", c.CustomGemIcons)
 	}
 
 	if hasSetting(m, "gravity_pct") {
@@ -414,6 +467,9 @@ func (c Config) ToSettingsMap() *pluginv1.SettingsMap {
 			"custom_wall_inset_pct":  num(math.Round(c.CustomWallInset * 100)),
 			"custom_top_y_pct":       num(math.Round(c.CustomTopY * 100)),
 			"custom_bottom_y_pct":    num(math.Round(c.CustomBottomY * 100)),
+			"gem_style":              str(c.GemStyle),
+			"custom_gem_colorize":    bl(c.CustomGemColorize),
+			"custom_gem_icons":       bl(c.CustomGemIcons),
 			"gravity_pct":            num(math.Round(c.Gravity * 100)),
 			"bounciness_pct":         num(math.Round(c.Restitution * 100)),
 			"friction_pct":           num(math.Round(c.Friction * 100)),

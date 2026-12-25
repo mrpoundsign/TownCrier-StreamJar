@@ -29,6 +29,14 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Typecheck, test & build TypeScript overlay
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
       - name: Check overlay JS syntax
         run: |
           node --check internal/plugin/assets/jar.js

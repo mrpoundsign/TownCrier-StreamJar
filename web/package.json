@@ -1,0 +1,17 @@
+{
+  "name": "towncrier-streamjar-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "esbuild src/jar.ts --bundle --format=iife --target=es2020 --outfile=../internal/plugin/assets/jar.js",
+    "gen:templates": "node scripts/generate-gem-templates.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

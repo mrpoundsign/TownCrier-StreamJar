@@ -15,7 +15,7 @@ const (
 	StageWidth  = 480.0
 	StageHeight = 600.0
 
-	maxCustomImageBytes = 512 * 1024
+	maxCustomImageBytes = 1024 * 1024
 )
 
 // Point is a 2D coordinate on the canonical 480×600 virtual stage.
@@ -577,7 +577,7 @@ var (
 func SanitizeSVG(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if len(trimmed) > maxCustomImageBytes {
-		return "", errors.New("SVG exceeds 512 KB limit")
+		return "", errors.New("SVG exceeds 1 MB limit")
 	}
 	lower := strings.ToLower(trimmed)
 	if !strings.Contains(lower, "<svg") || !strings.Contains(lower, "</svg>") {
