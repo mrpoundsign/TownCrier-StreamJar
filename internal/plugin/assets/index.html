@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>TownCrier Stream Jar</title>
+<style>
+  :root {
+    --jar-tint: #38bdf8;
+    --jar-bg: rgba(15, 23, 42, 0.88);
+    --jar-text: #f8fafc;
+    --jar-muted: #94a3b8;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", Inter, system-ui, sans-serif;
+    user-select: none;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 600px;
+  }
+  #jar-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #drop-toast {
+    position: absolute;
+    top: 4%;
+    left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--jar-bg);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: var(--jar-text);
+    font-size: clamp(11px, 2.8vmin, 15px);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 0 6px 20px rgba(2, 6, 23, 0.45);
+    transition: opacity 220ms ease, transform 220ms ease;
+  }
+  #drop-toast.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #jar-counter {
+    position: absolute;
+    bottom: 2.2%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: var(--jar-muted);
+    font-size: clamp(10px, 2.2vmin, 12px);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  #jar-counter.visible {
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="jar-canvas" aria-label="TownCrier Stream Jar"></canvas>
+  <div id="drop-toast" aria-live="polite"></div>
+  <div id="jar-counter"></div>
+</div>
+<script src="/overlay/assets/sdk.js"></script>
+<script src="vendor/matter.min.js"></script>
+<script src="jar.js"></script>
+</body>
+</html>

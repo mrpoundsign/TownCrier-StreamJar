@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to TownCrier Stream Jar will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-24
+
+### Added
+- Initial release of TownCrier Stream Jar (`com.github.mrpoundsign.streamjar`), compatible with TownCrier `v0.3.0`+ (Plugin API `v1.1.0`).
+- All vessel, physics, event, custom cup, and quick-action controls integrated directly inside TownCrier’s **OBS & Overlays** panel and `/overlay/designer` (no extra top-level plugin tab), plus repeatable buttons and copyable URLs in **Plugins → Stream Jar → Configure**.
+- 8 layered SVG glass/vessel presets: Mason Jar, Shot Glass, Whiskey Rocks Glass, Wine Glass, Beer Stein, Martini Glass, Coffee Mug, and Fishbowl.
+- Custom SVG/PNG/Data-URI cup support with sanitized SVG ingestion, offline drag-and-drop converter helper (`custom-cup-helper.html`), 5 collider presets, and collider wireframe debug overlay.
+- Vendored Matter.js v0.20.0 2D rigid-body physics with 4× sub-stepping, thick outward-offset walls, speed clamping, configurable **Initial Drop Mass Boost** (splash physics), sleeping settled bodies, live sliders, and open-top rim spilling.
+- Optional TikTok/stream likes mode (**Off** by default): **Heart Bubbles (Fizzy)** rising inside the drink and popping at the rim, or **Solid Heart Tokens**.
+- KV-backed session persistence with **Redrop Current Session** and **Replay Last Stream** (archiving previous sessions on `stream_online` with optional Event Log fallback on TownCrier `v0.5.0-beta2`+).
+- 7 exported bot actions (`redrop_session`, `replay_last_stream`, `empty_jar`, `shake_jar`, `drop_test`, `fizz_bubbles`, `set_cup`).

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gate:
+    name: Quality Gate & WASM Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check overlay JS syntax
+        run: |
+          node --check internal/plugin/assets/jar.js
+          node --check internal/plugin/assets/vendor/matter.min.js
+
+      - name: Run go fix -diff
+        run: |
+          DIFF="$(go fix -diff ./...)"
+          if [ -n "$DIFF" ]; then
+            echo "$DIFF"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: |
+          go vet ./...
+          GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go vet ./cmd/streamjar-plugin
+
+      - name: Run golangci-lint (v2)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+
+      - name: Run Full Test Suite
+        run: go test -race -count=1 ./...
+
+      - name: Build WASM Plugin
+        run: |
+          chmod +x ./build.sh
+          ./build.sh wasm
