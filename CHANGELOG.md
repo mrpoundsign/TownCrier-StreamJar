@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 ### Added
 - TownCrier Plugin API `v1.7.0` (`v0.5.0-beta2`+) upgrades:
   - Declared `optional_capabilities` (`eventlog.v1`, `overlay.widgets.v2`, `capabilities.optional.v1`) and gated Event Log calls on `host.HasCapability("eventlog.v1")`.
