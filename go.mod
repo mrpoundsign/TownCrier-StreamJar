@@ -3,7 +3,7 @@ module github.com/mrpoundsign/TownCrier-StreamJar
 go 1.27.1
 
 require (
-	github.com/mrpoundsign/TownCrier v0.5.0-beta1.0.20261220004430-372cfe32f73d
+	github.com/mrpoundsign/TownCrier v0.5.0-beta1.0.20261225063816-087579a19182
 	github.com/stretchr/testify v1.11.1
 )
 

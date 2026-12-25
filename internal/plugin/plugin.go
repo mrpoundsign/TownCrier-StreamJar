@@ -61,8 +61,7 @@ type StreamJarPlugin struct {
 	cfg             Config
 	customBack      customCupAsset
 	customFront     customCupAsset
-	assetVersion    uint64
-	lastQuickAction string
+	assetVersion uint64
 
 	sessionID     int64
 	drops         []RecordedDrop
@@ -123,19 +122,8 @@ func likeModeSelectOptions() []*pluginv1.SelectOption {
 	}
 }
 
-func quickActionSelectOptions() []*pluginv1.SelectOption {
-	return []*pluginv1.SelectOption{
-		{Label: "— Ready —", Value: "none"},
-		{Label: "Drop Mixed Burst (12 Events)", Value: "burst"},
-		{Label: "Drop Test Sub", Value: "test_sub"},
-		{Label: "Drop Test 5 Gift Subs", Value: "test_gift_sub"},
-		{Label: "Drop Test 500 Bits", Value: "test_cheer"},
-		{Label: "Drop Test $20 Super Chat", Value: "test_superchat"},
-		{Label: "Fizz Heart Bubbles", Value: "fizz"},
-		{Label: "Redrop Session", Value: "redrop"},
-		{Label: "Shake Jar", Value: "shake"},
-		{Label: "Empty Jar", Value: "empty"},
-	}
+func linkVal(urlStr, label string) *pluginv1.SettingValue {
+	return &pluginv1.SettingValue{Kind: &pluginv1.SettingValue_LinkVal{LinkVal: &pluginv1.LinkValue{Url: urlStr, Label: label}}}
 }
 
 func numVal(v float64) *pluginv1.SettingValue {
@@ -168,10 +156,11 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 		Author:               "mrpoundsign",
 		Description:          "Multi-platform physics tip jar overlay with 8 glass/vessel styles, custom SVG/PNG cups, spilling, optional fizzy heart bubbles for likes, live physics sliders, and Redrop Session. Configure everything inside OBS & Overlays.",
 		IconSvg:              pluginIconSVG,
-		MinTowncrierVersion:  "0.3.0",
-		ApiVersion:           &pluginv1.ProtocolVersion{Major: 1, Minor: 1, Patch: 0, MinHostMinor: 1},
+		MinTowncrierVersion:  "0.5.0-beta2",
+		ApiVersion:           &pluginv1.ProtocolVersion{Major: 1, Minor: 7, Patch: 0, MinHostMinor: 7},
 		MaxMemoryMb:          64,
 		RequiredCapabilities: []string{"core.v1", "events.v1", "overlay.v1", "overlay.routes.v1", "overlay.widgets.v1", "kv.v1", "bot.actions.v1"},
+		OptionalCapabilities: []string{"eventlog.v1", "overlay.widgets.v2", "capabilities.optional.v1"},
 		SubscribedEvents: []string{
 			"stream_online",
 			"sub", "resub", "gift_sub", "gift_redemption", "sub_upgrade",
@@ -201,37 +190,37 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 				SupportsHostTheme: false,
 				StyleSchema: []*pluginv1.SettingField{
 					// Actions & Testing
-					{
-						Key:          "quick_action",
-						Label:        "Run Action",
-						Type:         pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT,
-						Section:      "Actions & Testing",
-						DefaultValue: strVal("none"),
-						Options:      quickActionSelectOptions(),
-						Help:         "Pick an action to fire immediately (switch back to — Ready — or pick another action to re-trigger). Repeatable buttons are also available in Plugins → Stream Jar → Configure.",
-					},
+					{Key: "btn_mixed_burst", Label: "Drop Mixed Burst (12 Events)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Drop Mixed Burst (12 Events)")},
+					{Key: "btn_drop_gift_sub", Label: "Drop Test 5 Gift Subs", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Drop Test 5 Gift Subs")},
+					{Key: "btn_drop_cheer", Label: "Drop Test 500 Bits", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Drop Test 500 Bits")},
+					{Key: "btn_drop_superchat", Label: "Drop Test $20 Super Chat", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Drop Test $20 Super Chat")},
+					{Key: "btn_fizz_bubbles", Label: "Fizz Heart Bubbles", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Fizz Heart Bubbles")},
+					{Key: "btn_redrop_session", Label: "Redrop Session", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Redrop Session")},
+					{Key: "btn_shake_jar", Label: "Shake Jar", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Shake Jar")},
+					{Key: "btn_empty_jar", Label: "Empty Jar", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Empty Jar")},
+					{Key: "btn_reset_physics", Label: "Reset Physics Defaults", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Actions & Testing", DefaultValue: btnVal("Reset Physics Defaults")},
 
 					// Vessel
 					{Key: "cup_id", Label: "Vessel", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT, Section: "Vessel", DefaultValue: strVal(def.CupID), Options: cupSelectOptions()},
 					{Key: "glass_tint", Label: "Glass Tint", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_COLOR, Section: "Vessel", DefaultValue: strVal(def.GlassTint)},
-					{Key: "glass_opacity_pct", Label: "Glass Opacity (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Vessel", DefaultValue: numVal(85), MinValue: 10, MaxValue: 100, Step: 5},
+					{Key: "glass_opacity_pct", Label: "Glass Opacity", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Vessel", DefaultValue: numVal(85), MinValue: 10, MaxValue: 100, Step: 5, Unit: "%"},
 					{Key: "show_labels", Label: "Show Drop Toast Labels", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Vessel", DefaultValue: boolVal(def.ShowLabels)},
 					{Key: "show_counter", Label: "Show Session Counter", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Vessel", DefaultValue: boolVal(def.ShowCounter)},
 					{Key: "show_collider", Label: "Show Physics Collider Wireframe", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Vessel", DefaultValue: boolVal(def.ShowCollider)},
 
 					// Physics
-					{Key: "gravity_pct", Label: "Gravity (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(100), MinValue: 20, MaxValue: 300, Step: 10},
-					{Key: "bounciness_pct", Label: "Bounciness (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(35), MinValue: 0, MaxValue: 95, Step: 5},
-					{Key: "friction_pct", Label: "Friction (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(25), MinValue: 0, MaxValue: 100, Step: 5},
-					{Key: "air_drag_pct", Label: "Air Drag (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(2), MinValue: 0, MaxValue: 15, Step: 1},
-					{Key: "token_scale_pct", Label: "Token Size (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(100), MinValue: 50, MaxValue: 200, Step: 5},
-					{Key: "drop_height", Label: "Drop Height Above Rim (px)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(180), MinValue: 60, MaxValue: 360, Step: 10, Help: "Higher drops accelerate longer before impact for deeper splashes."},
+					{Key: "gravity", Label: "Gravity", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(1.0), MinValue: 0.2, MaxValue: 3.0, Step: 0.05, Unit: "×"},
+					{Key: "bounciness_pct", Label: "Bounciness", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(35), MinValue: 0, MaxValue: 95, Step: 5, Unit: "%"},
+					{Key: "friction_pct", Label: "Friction", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(25), MinValue: 0, MaxValue: 100, Step: 5, Unit: "%"},
+					{Key: "air_drag_pct", Label: "Air Drag", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(2), MinValue: 0, MaxValue: 15, Step: 1, Unit: "%"},
+					{Key: "token_scale_pct", Label: "Token Size", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(100), MinValue: 50, MaxValue: 200, Step: 5, Unit: "%"},
+					{Key: "drop_height", Label: "Drop Height Above Rim", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(180), MinValue: 60, MaxValue: 360, Step: 10, Unit: "px", Help: "Higher drops accelerate longer before impact for deeper splashes."},
 					{Key: "drop_velocity", Label: "Drop Downward Velocity", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(3), MinValue: 0, MaxValue: 12, Step: 1},
-					{Key: "drop_spread_pct", Label: "Drop Horizontal Spread (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(65), MinValue: 0, MaxValue: 100, Step: 5},
-					{Key: "drop_impact_mass", Label: "Initial Drop Mass Boost (Splash)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(12), MinValue: 1, MaxValue: 40, Step: 1, Help: "Heavy mass multiplier on initial drop so new items plow & splash through settled tokens before returning to normal weight."},
-					{Key: "drop_shake_pct", Label: "Drop Shake (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(50), MinValue: 0, MaxValue: 100, Step: 5, Help: "Jostles settled items on each incoming drop (heart bubbles apply a subtle 0.5% fizz jiggle)."},
+					{Key: "drop_spread_pct", Label: "Drop Horizontal Spread", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(65), MinValue: 0, MaxValue: 100, Step: 5, Unit: "%"},
+					{Key: "drop_impact_mass", Label: "Initial Drop Mass Boost", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(12), MinValue: 1, MaxValue: 40, Step: 1, Unit: "×", Help: "Heavy mass multiplier on initial drop so new items plow & splash through settled tokens before returning to normal weight."},
+					{Key: "drop_shake_pct", Label: "Drop Shake", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(50), MinValue: 0, MaxValue: 100, Step: 5, Unit: "%", Help: "Jostles settled items on each incoming drop (heart bubbles apply a subtle 0.5% fizz jiggle)."},
 					{Key: "max_bodies", Label: "Max Active Bodies", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(float64(def.MaxBodies)), MinValue: 40, MaxValue: 350, Step: 10},
-					{Key: "redrop_pace_ms", Label: "Redrop Pace (ms)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(float64(def.RedropPaceMs)), MinValue: 40, MaxValue: 400, Step: 10},
+					{Key: "redrop_pace_ms", Label: "Redrop Pace", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(float64(def.RedropPaceMs)), MinValue: 40, MaxValue: 400, Step: 10, Unit: "ms"},
 					{Key: "allow_spill", Label: "Allow Rim Spilling", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Physics", DefaultValue: boolVal(def.AllowSpill)},
 
 					// Events & Likes
@@ -253,14 +242,15 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 					{Key: "auto_clear_new_session", Label: "Auto-Clear on New Stream", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Events & Likes", DefaultValue: boolVal(def.AutoClearNewSession)},
 
 					// Custom Cup (SVG / PNG)
-					{Key: "custom_helper_url", Label: "Image Helper Page", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_INFO, Section: "Custom Cup (SVG / PNG)", DefaultValue: strVal(customCupHelperURL), Help: "Open in any browser to drag & drop a local PNG/SVG/WebP and copy a compact Data URI."},
-					{Key: "custom_back_image", Label: "Custom Back Image", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_MULTILINE, Section: "Custom Cup (SVG / PNG)", Placeholder: "<svg>...</svg> or data:image/png;base64,... or https://...", Help: "Rendered behind tokens & bubbles (max 512 KB). Set Vessel to Custom Cup."},
-					{Key: "custom_front_image", Label: "Custom Front Glass Overlay", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_MULTILINE, Section: "Custom Cup (SVG / PNG)", Placeholder: "Optional translucent front glass highlight layer"},
+					{Key: "overlay_url", Label: "Overlay URL", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_INFO, Section: "Custom Cup (SVG / PNG)", DefaultValue: infoVal(standaloneOverlayURL, true), Help: "Copy into an OBS Browser Source (Individual mode) or use the Unified Canvas."},
+					{Key: "custom_helper_url", Label: "Image Helper Page", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_LINK, Section: "Custom Cup (SVG / PNG)", DefaultValue: linkVal(customCupHelperURL, "Open Custom Cup Helper"), Help: "Optional helper page for previewing or converting local PNG/SVG/WebP art."},
+					{Key: "custom_back_image", Label: "Custom Back Image", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, Section: "Custom Cup (SVG / PNG)", FileExtensions: []string{".svg", ".png", ".webp", ".jpg", ".jpeg", ".gif"}, Placeholder: "Choose an image or paste a URL / <svg>...", Help: "Rendered behind tokens & bubbles. Set Vessel to Custom Cup."},
+					{Key: "custom_front_image", Label: "Custom Front Glass Overlay", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, Section: "Custom Cup (SVG / PNG)", FileExtensions: []string{".svg", ".png", ".webp", ".jpg", ".jpeg", ".gif"}, Placeholder: "Optional translucent front glass highlight layer"},
 					{Key: "custom_collider_shape", Label: "Custom Collider Shape", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT, Section: "Custom Cup (SVG / PNG)", DefaultValue: strVal(def.CustomColliderShape), Options: colliderShapeSelectOptions()},
-					{Key: "custom_rim_width_pct", Label: "Custom Rim Width (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(62), MinValue: 30, MaxValue: 95, Step: 2},
-					{Key: "custom_wall_inset_pct", Label: "Custom Wall Inset (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(16), MinValue: 5, MaxValue: 35, Step: 1},
-					{Key: "custom_top_y_pct", Label: "Custom Rim Top Y (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(26), MinValue: 15, MaxValue: 60, Step: 1},
-					{Key: "custom_bottom_y_pct", Label: "Custom Floor Y (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(88), MinValue: 65, MaxValue: 95, Step: 1},
+					{Key: "custom_rim_width_pct", Label: "Custom Rim Width", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(62), MinValue: 30, MaxValue: 95, Step: 2, Unit: "%"},
+					{Key: "custom_wall_inset_pct", Label: "Custom Wall Inset", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(16), MinValue: 5, MaxValue: 35, Step: 1, Unit: "%"},
+					{Key: "custom_top_y_pct", Label: "Custom Rim Top Y", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(26), MinValue: 15, MaxValue: 60, Step: 1, Unit: "%"},
+					{Key: "custom_bottom_y_pct", Label: "Custom Floor Y", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Custom Cup (SVG / PNG)", DefaultValue: numVal(88), MinValue: 65, MaxValue: 95, Step: 1, Unit: "%"},
 				},
 			},
 		},
@@ -409,13 +399,19 @@ func (p *StreamJarPlugin) OnGlobalSettings(settings *pluginv1.SettingsMap) error
 	return nil
 }
 
-// OnConfigAction handles repeatable button clicks inside Plugins → Stream Jar → Configure.
+// OnConfigAction handles repeatable button clicks inside OBS & Overlays and Plugins → Stream Jar → Configure.
 func (p *StreamJarPlugin) OnConfigAction(actionKey string, _ *pluginv1.SettingsMap) error {
 	switch strings.TrimSpace(actionKey) {
 	case "btn_redrop_session":
 		p.TriggerRedrop()
 	case "btn_mixed_burst":
 		p.TriggerMixedBurst()
+	case "btn_drop_gift_sub":
+		p.TriggerTestDrop("twitch", "gift_sub", 5)
+	case "btn_drop_cheer":
+		p.TriggerTestDrop("twitch", "cheer", 500)
+	case "btn_drop_superchat":
+		p.TriggerTestDrop("youtube", "super_chat", 20)
 	case "btn_fizz_bubbles":
 		p.TriggerBubbles("tiktok", 10)
 	case "btn_shake_jar":
@@ -564,30 +560,6 @@ func (p *StreamJarPlugin) RunAction(req *pluginv1.RunActionRequest) (*pluginv1.R
 		}, nil
 	}
 	return &pluginv1.RunActionResponse{ContinueChain: true}, nil
-}
-
-// runQuickAction dispatches the edge-triggered Quick Action dropdown inside OBS & Overlays.
-func (p *StreamJarPlugin) runQuickAction(action string) {
-	switch action {
-	case "burst":
-		p.TriggerMixedBurst()
-	case "test_sub":
-		p.TriggerTestDrop("twitch", "sub", 1)
-	case "test_gift_sub":
-		p.TriggerTestDrop("twitch", "gift_sub", 5)
-	case "test_cheer":
-		p.TriggerTestDrop("twitch", "cheer", 500)
-	case "test_superchat":
-		p.TriggerTestDrop("youtube", "super_chat", 20)
-	case "fizz":
-		p.TriggerBubbles("tiktok", 10)
-	case "redrop":
-		p.TriggerRedrop()
-	case "shake":
-		p.TriggerShake(1.15)
-	case "empty":
-		p.TriggerEmptyJar()
-	}
 }
 
 // TriggerRedrop clears the overlay visually and cascades the current session back into the vessel

@@ -672,7 +672,7 @@ func BuildMixedBurst(seq uint64, cfg Config) []RecordedDrop {
 // backfillActiveSessionFromEventLog queries TownCrier's event log for paid/stream events in the active session.
 // Fails gracefully returning (0, nil) on older TownCrier hosts without eventlog.v1.
 func backfillActiveSessionFromEventLog(host *pluginsdk.Host, cfg Config) (int64, []RecordedDrop) {
-	if host == nil {
+	if host == nil || !host.HasCapability("eventlog.v1") {
 		return 0, nil
 	}
 	sessResp, err := host.ListSessions(10)
@@ -695,7 +695,7 @@ func backfillActiveSessionFromEventLog(host *pluginsdk.Host, cfg Config) (int64,
 // fetchLastStreamFromEventLog finds the most recent previous stream session in TownCrier's event log
 // that contains at least one matching drop event. Fails gracefully returning (0, nil) without eventlog.v1.
 func fetchLastStreamFromEventLog(host *pluginsdk.Host, activeSessionID int64, cfg Config) (int64, []RecordedDrop) {
-	if host == nil {
+	if host == nil || !host.HasCapability("eventlog.v1") {
 		return 0, nil
 	}
 	sessResp, err := host.ListSessions(15)
@@ -806,7 +806,7 @@ func querySessionDropsFromEventLog(host *pluginsdk.Host, sessionID int64, cfg Co
 }
 
 func fetchEventLogImageMap(host *pluginsdk.Host, sessionID int64) map[string]string {
-	if host == nil || sessionID <= 0 {
+	if host == nil || sessionID <= 0 || !host.HasCapability("eventlog.v1") {
 		return nil
 	}
 	var out map[string]string

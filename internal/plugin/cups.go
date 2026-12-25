@@ -650,6 +650,12 @@ func SanitizeCustomImage(raw string) (kind, contentType string, body []byte, ext
 		}
 		return "data", ct, decoded, "", nil
 
+	case strings.HasPrefix(trimmed, "/plugins/"+PluginUUID+"/media/"):
+		if strings.Contains(trimmed, "..") || strings.ContainsAny(trimmed, " \t\r\n\x00\\") {
+			return "", "", nil, "", errors.New("invalid host media URL")
+		}
+		return "url", "", nil, trimmed, nil
+
 	case strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://"):
 		u, uErr := url.Parse(trimmed)
 		if uErr != nil || u.Host == "" || u.User != nil {

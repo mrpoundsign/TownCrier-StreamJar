@@ -1375,6 +1375,14 @@
       connectInPreview: true
     });
 
+    if (typeof sdk.onReload === 'function') {
+      sdk.onReload(function () {
+        lastSeq = 0;
+        backURL = '';
+        frontURL = '';
+      });
+    }
+
     sdk.onEvent('state', function (payload) {
       if (!payload || typeof payload !== 'object') return;
       if (payload.instance_id && payload.instance_id !== currentInstanceId) {
