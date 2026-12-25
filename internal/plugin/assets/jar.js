@@ -49,6 +49,7 @@
     drop_velocity: 3.0,
     drop_spread: 0.65,
     drop_impact_mass: 12.0,
+    drop_shake: 0.50,
     max_bodies: 180,
     allow_spill: true,
     redrop_pace_ms: 110,
@@ -58,9 +59,10 @@
 
   let cup = null;
   let cupSignature = '';
+  let currentInstanceId = '';
   let lastSeq = 0;
   let hydrated = false;
-  let assetVersion = 0;
+  let assetVersion = '';
 
   let totalEvents = 0;
   let spilledCount = 0;
@@ -70,6 +72,8 @@
   let bubbles = [];
   let popRings = [];
   let toastTimer = null;
+  let lastDropShakeAt = 0;
+  let lastBubbleJiggleAt = 0;
 
   let backImg = null;
   let frontImg = null;
@@ -586,8 +590,9 @@
     updateCounter();
   }
 
-  function shakeJar(intensity) {
-    const k = Math.max(0.2, Math.min(2.5, Number(intensity) || 1.0));
+  function jiggleJar(intensity) {
+    const k = Math.max(0, Math.min(2.5, Number(intensity) || 0));
+    if (k <= 0) return;
     for (const b of dynamicBodies) {
       Sleeping.set(b, false);
       Body.setVelocity(b, {
@@ -601,6 +606,10 @@
       bb.vy -= 30 * k;
     }
     ensureLoopRunning();
+  }
+
+  function shakeJar(intensity) {
+    jiggleJar(Math.max(0.2, Math.min(2.5, Number(intensity) || 1.0)));
   }
 
   function computeFloorBounds() {
@@ -631,30 +640,90 @@
     };
   }
 
+  function pointInCupInterior(x, y) {
+    if (!cup || !Array.isArray(cup.walls) || cup.walls.length < 3) return false;
+    const pts = cup.walls;
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i].x;
+      const yi = pts[i].y;
+      const xj = pts[j].x;
+      const yj = pts[j].y;
+      const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-6) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function sampleCupInteriorPoint(bounds) {
+    const pts = (cup && Array.isArray(cup.walls)) ? cup.walls : [];
+    let minX = bounds.minX;
+    let maxX = bounds.maxX;
+    if (pts.length >= 3) {
+      let pMinX = Infinity;
+      let pMaxX = -Infinity;
+      for (const p of pts) {
+        if (p.x < pMinX) pMinX = p.x;
+        if (p.x > pMaxX) pMaxX = p.x;
+      }
+      if (pMaxX - pMinX > 24) {
+        minX = pMinX + 10;
+        maxX = pMaxX - 10;
+      }
+    }
+    const topY = Math.min(bounds.floorY - 12, bounds.rimY + 24);
+    const botY = Math.max(topY + 8, bounds.floorY - 6);
+    const spanX = Math.max(12, maxX - minX);
+    const spanY = Math.max(8, botY - topY);
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const rx = minX + Math.random() * spanX;
+      // Mild bottom-weighted curve so bubbles spread organically through the whole drink.
+      const ry = topY + Math.pow(Math.random(), 0.72) * spanY;
+      if (pointInCupInterior(rx, ry)) {
+        return { x: rx, y: ry };
+      }
+    }
+    const fSpanX = Math.max(12, bounds.maxX - bounds.minX);
+    return {
+      x: bounds.minX + Math.random() * fSpanX,
+      y: bounds.floorY - Math.random() * Math.min(64, Math.max(10, bounds.floorY - bounds.rimY - 12))
+    };
+  }
+
   function spawnBubbleBurst(burst) {
     if (!cup || !burst) return;
     const count = Math.max(1, Math.min(20, Number(burst.count) || 3));
     const bounds = computeFloorBounds();
-    const spanX = Math.max(16, bounds.maxX - bounds.minX);
     for (let i = 0; i < count; i++) {
       if (bubbles.length >= MAX_BUBBLES) {
         bubbles.shift();
       }
+      const pt = sampleCupInteriorPoint(bounds);
       const isAccent = i % 3 === 1 && burst.accent;
       bubbles.push({
-        x: bounds.minX + Math.random() * spanX,
-        y: bounds.floorY - Math.random() * Math.min(48, Math.max(10, bounds.floorY - bounds.rimY - 12)),
-        vx: (Math.random() - 0.5) * 14,
-        vy: -(42 + Math.random() * 52),
-        radius: 4.5 + Math.random() * 6.5,
+        x: pt.x,
+        y: pt.y,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -(32 + Math.random() * 64),
+        radius: 4.0 + Math.random() * 8.5,
         phase: Math.random() * Math.PI * 2,
-        freq: 2.2 + Math.random() * 2.8,
-        amp: 10 + Math.random() * 14,
+        freq: 2.0 + Math.random() * 3.0,
+        amp: 8 + Math.random() * 16,
         color: isAccent ? burst.accent : (burst.color || '#ff2c55'),
         rimColor: isAccent ? '#f8fafc' : (burst.accent || '#fda4af'),
+        delay: Math.random() * 0.35,
         age: 0,
         maxAge: 4.5 + Math.random() * 2.5
       });
+    }
+    if (dynamicBodies.length > 0) {
+      const now = performance.now();
+      if (now - lastBubbleJiggleAt > 120) {
+        lastBubbleJiggleAt = now;
+        // k = sqrt(0.005) ≈ 0.07 delivers ~0.5% shake energy for a subtle fizzy shimmer.
+        jiggleJar(0.07);
+      }
     }
     ensureLoopRunning();
   }
@@ -664,6 +733,10 @@
     const bounds = computeFloorBounds();
     for (let i = bubbles.length - 1; i >= 0; i--) {
       const bb = bubbles[i];
+      if (bb.delay > 0) {
+        bb.delay -= dtSec;
+        continue;
+      }
       bb.age += dtSec;
       bb.phase += bb.freq * dtSec;
       bb.y += bb.vy * dtSec;
@@ -710,6 +783,7 @@
     c.save();
     clipCupInterior(c);
     for (const bb of bubbles) {
+      if (bb.delay > 0) continue;
       const fadeIn = Math.min(1, bb.age / 0.25);
       const r = bb.radius;
       c.save();
@@ -809,10 +883,7 @@
       ctx.restore();
     }
 
-    // 2. Fizzy heart bubbles inside the drink
-    drawHeartBubbles(ctx);
-
-    // 3. Dynamic rigid-body tokens
+    // 2. Dynamic rigid-body tokens
     for (const b of dynamicBodies) {
       const meta = b.plugin;
       if (!meta || !meta.token) continue;
@@ -823,6 +894,9 @@
       ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
       ctx.restore();
     }
+
+    // 3. Fizzy heart bubbles floating above tokens inside the glass
+    drawHeartBubbles(ctx);
 
     // 4. Popping bubble rings on the rim surface
     drawPopRings(ctx);
@@ -949,7 +1023,15 @@
   }
 
   function acceptSeq(payload) {
-    if (!payload || typeof payload.seq !== 'number') return true;
+    if (!payload || typeof payload !== 'object') return true;
+    if (payload.instance_id && currentInstanceId && payload.instance_id !== currentInstanceId) {
+      // Fresh plugin instance after reload/re-enable: reset sequence watermark and accept new stream.
+      currentInstanceId = payload.instance_id;
+      lastSeq = 0;
+    } else if (payload.instance_id && !currentInstanceId) {
+      currentInstanceId = payload.instance_id;
+    }
+    if (typeof payload.seq !== 'number') return true;
     if (payload.seq <= lastSeq) return false;
     lastSeq = payload.seq;
     return true;
@@ -980,11 +1062,16 @@
 
     sdk.onEvent('state', function (payload) {
       if (!payload || typeof payload !== 'object') return;
-      if (typeof payload.total_events === 'number') totalEvents = payload.total_events;
-      applyConfig(payload.config, payload.cup, payload.asset_version);
-      if (typeof payload.seq === 'number' && payload.seq > lastSeq) {
+      if (payload.instance_id && payload.instance_id !== currentInstanceId) {
+        currentInstanceId = payload.instance_id;
+        lastSeq = (typeof payload.seq === 'number') ? payload.seq : 0;
+        backURL = '';
+        frontURL = '';
+      } else if (typeof payload.seq === 'number' && payload.seq > lastSeq) {
         lastSeq = payload.seq;
       }
+      if (typeof payload.total_events === 'number') totalEvents = payload.total_events;
+      applyConfig(payload.config, payload.cup, payload.asset_version);
       if (!hydrated) {
         hydrated = true;
         const toks = Array.isArray(payload.session_tokens) ? payload.session_tokens : [];
@@ -1006,6 +1093,16 @@
       if (!acceptSeq(payload)) return;
       if (typeof payload.total_events === 'number') totalEvents = payload.total_events;
       enqueueTokens(payload.tokens, 55);
+      if (cfg.drop_shake > 0 && dynamicBodies.length > 0) {
+        const now = performance.now();
+        if (now - lastDropShakeAt > 250) {
+          lastDropShakeAt = now;
+          const shakeStrength = cfg.drop_shake;
+          setTimeout(function () {
+            jiggleJar(shakeStrength);
+          }, 180);
+        }
+      }
       if (payload.summary) showToast(payload.summary);
     });
 
@@ -1061,6 +1158,8 @@
       if (typeof v.drop_spread_pct === 'number') patch.drop_spread = v.drop_spread_pct / 100;
       else if (typeof v.drop_spread === 'number') patch.drop_spread = v.drop_spread;
       if (typeof v.drop_impact_mass === 'number') patch.drop_impact_mass = v.drop_impact_mass;
+      if (typeof v.drop_shake_pct === 'number') patch.drop_shake = v.drop_shake_pct / 100;
+      else if (typeof v.drop_shake === 'number') patch.drop_shake = v.drop_shake;
       if (typeof v.max_bodies === 'number') patch.max_bodies = v.max_bodies;
       if (typeof v.redrop_pace_ms === 'number') patch.redrop_pace_ms = v.redrop_pace_ms;
       if (typeof v.allow_spill === 'boolean') patch.allow_spill = v.allow_spill;

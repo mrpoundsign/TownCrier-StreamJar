@@ -45,6 +45,7 @@ type Config struct {
 	DropVelocity   float64 `json:"drop_velocity"`
 	DropSpread     float64 `json:"drop_spread"`
 	DropImpactMass float64 `json:"drop_impact_mass"`
+	DropShake      float64 `json:"drop_shake"`
 	MaxBodies      int     `json:"max_bodies"`
 	AllowSpill   bool    `json:"allow_spill"`
 	RedropPaceMs int     `json:"redrop_pace_ms"`
@@ -92,6 +93,7 @@ func DefaultConfig() Config {
 		DropVelocity:        3.0,
 		DropSpread:          0.65,
 		DropImpactMass:      12.0,
+		DropShake:           0.50,
 		MaxBodies:           180,
 		AllowSpill:          true,
 		RedropPaceMs:        110,
@@ -126,6 +128,7 @@ func (c *Config) ResetPhysicsDefaults() {
 	c.DropVelocity = def.DropVelocity
 	c.DropSpread = def.DropSpread
 	c.DropImpactMass = def.DropImpactMass
+	c.DropShake = def.DropShake
 	c.MaxBodies = def.MaxBodies
 	c.AllowSpill = def.AllowSpill
 	c.RedropPaceMs = def.RedropPaceMs
@@ -155,6 +158,7 @@ func (c *Config) Normalize() {
 	c.DropVelocity = clampFloat(c.DropVelocity, 0.0, 12.0)
 	c.DropSpread = clampFloat(c.DropSpread, 0.0, 1.0)
 	c.DropImpactMass = clampFloat(c.DropImpactMass, 1.0, 40.0)
+	c.DropShake = clampFloat(c.DropShake, 0.0, 1.0)
 	c.MaxBodies = clampInt(c.MaxBodies, 40, 350)
 	c.RedropPaceMs = clampInt(c.RedropPaceMs, 40, 400)
 
@@ -318,6 +322,11 @@ func (c *Config) ApplySettingsMap(m *pluginv1.SettingsMap) {
 	if hasSetting(m, "drop_impact_mass") {
 		c.DropImpactMass = pluginsdk.GetSettingNumber(m, "drop_impact_mass", c.DropImpactMass)
 	}
+	if hasSetting(m, "drop_shake_pct") {
+		c.DropShake = pluginsdk.GetSettingNumber(m, "drop_shake_pct", c.DropShake*100) / 100.0
+	} else if hasSetting(m, "drop_shake") {
+		c.DropShake = pluginsdk.GetSettingNumber(m, "drop_shake", c.DropShake)
+	}
 	if hasSetting(m, "max_bodies") {
 		c.MaxBodies = int(math.Round(pluginsdk.GetSettingNumber(m, "max_bodies", float64(c.MaxBodies))))
 	}
@@ -414,6 +423,7 @@ func (c Config) ToSettingsMap() *pluginv1.SettingsMap {
 			"drop_velocity":          num(math.Round(c.DropVelocity)),
 			"drop_spread_pct":        num(math.Round(c.DropSpread * 100)),
 			"drop_impact_mass":       num(math.Round(c.DropImpactMass)),
+			"drop_shake_pct":         num(math.Round(c.DropShake * 100)),
 			"max_bodies":             num(float64(c.MaxBodies)),
 			"allow_spill":            bl(c.AllowSpill),
 			"redrop_pace_ms":         num(float64(c.RedropPaceMs)),

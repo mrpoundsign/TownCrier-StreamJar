@@ -139,8 +139,14 @@ func (h *mockHostHarness) handleHostCall(env *pluginv1.PluginEnvelope) *pluginv1
 			Result: &pluginv1.HostCallResponse_ListSessions{ListSessions: &pluginv1.ListSessionsResponse{Sessions: ss}},
 		}
 	case *pluginv1.PluginEnvelope_QueryEventLogs:
+		wantSID := p.QueryEventLogs.GetSessionId()
 		h.mu.Lock()
-		entries := append([]*pluginv1.EventLogEntry(nil), h.logs...)
+		var entries []*pluginv1.EventLogEntry
+		for _, e := range h.logs {
+			if wantSID == 0 || e.GetSessionId() == wantSID {
+				entries = append(entries, e)
+			}
+		}
 		h.mu.Unlock()
 		return &pluginv1.HostCallResponse{
 			Ok:     true,
@@ -218,10 +224,22 @@ func TestManifestAndCapabilities(t *testing.T) {
 			}
 		}
 	}
-	for _, wantKey := range []string{"quick_action", "cup_id", "gravity_pct", "bounciness_pct", "token_scale_pct", "drop_height", "drop_impact_mass", "like_mode", "custom_back_image"} {
+	for _, wantKey := range []string{"quick_action", "cup_id", "gravity_pct", "bounciness_pct", "token_scale_pct", "drop_height", "drop_impact_mass", "drop_shake_pct", "like_mode", "custom_back_image"} {
 		require.True(t, styleKeys[wantKey], "expected StyleSchema key %q", wantKey)
 	}
-	require.Len(t, man.GetActions(), 7)
+	for _, f := range w.GetStyleSchema() {
+		if f.GetKey() == "quick_action" {
+			for _, opt := range f.GetOptions() {
+				require.NotEqual(t, "clear_history", opt.GetValue())
+				require.NotEqual(t, "replay_last", opt.GetValue())
+			}
+		}
+	}
+	for _, f := range man.GetGlobalSettingsSchema() {
+		require.NotEqual(t, "btn_clear_history", f.GetKey())
+		require.NotEqual(t, "btn_replay_last", f.GetKey())
+	}
+	require.Len(t, man.GetActions(), 6)
 }
 
 func TestBuiltInCupsAndOverlayAssets(t *testing.T) {
@@ -479,15 +497,15 @@ func TestSessionPersistenceBubblesRedropAndAutoClear(t *testing.T) {
 	require.Equal(t, "beer_stein", p2.cfg.CupID)
 	p2.mu.Unlock()
 
-	// Replay Last Stream replays archived session 10 without modifying current session
-	lastResp := h2.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_RunAction{RunAction: &pluginv1.RunActionRequest{ActionId: "replay_last_stream"}}})
+	// Redrop Session automatically falls back to archived session 10 when current session 11 is empty
+	lastResp := h2.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_RunAction{RunAction: &pluginv1.RunActionRequest{ActionId: "redrop_session"}}})
 	require.Nil(t, lastResp.GetRunActionResponse().GetError())
 	redrops = h2.eventsByName("redrop")
 	require.Len(t, redrops, 2)
 	require.Equal(t, "last", redrops[1].payload["source"])
 	require.Equal(t, float64(2), redrops[1].payload["total_events"])
 
-	// EventLog fallback for Replay Last Stream when no KV archive exists
+	// EventLog fallback for Redrop Session when no KV archive exists
 	p3 := New()
 	h3 := newMockHostHarness(t, p3, nil)
 	h3.sessions = []*pluginv1.StreamSessionInfo{
@@ -502,7 +520,7 @@ func TestSessionPersistenceBubblesRedropAndAutoClear(t *testing.T) {
 	p3.lastDrops = nil
 	p3.sessionID = 22
 	p3.mu.Unlock()
-	replayed := p3.TriggerReplayLastStream()
+	replayed := p3.TriggerRedrop()
 	require.Greater(t, replayed, 0)
 	histRedrops := h3.eventsByName("redrop")
 	require.NotEmpty(t, histRedrops)
@@ -523,6 +541,7 @@ func TestOverlayStyleAndConfigActions(t *testing.T) {
 	vals = pluginsdk.SetSettingNumber(vals, "token_scale_pct", 70)
 	vals = pluginsdk.SetSettingNumber(vals, "drop_height", 260)
 	vals = pluginsdk.SetSettingNumber(vals, "drop_impact_mass", 18)
+	vals = pluginsdk.SetSettingNumber(vals, "drop_shake_pct", 50)
 	vals = pluginsdk.SetSettingBool(vals, "show_collider", true)
 	vals = pluginsdk.SetSettingString(vals, "custom_back_image", cleanSVG)
 	vals = pluginsdk.SetSettingString(vals, "quick_action", "burst")
@@ -539,6 +558,7 @@ func TestOverlayStyleAndConfigActions(t *testing.T) {
 	require.InDelta(t, 0.7, p.cfg.TokenScale, 0.001)
 	require.InDelta(t, 260.0, p.cfg.DropHeight, 0.001)
 	require.InDelta(t, 18.0, p.cfg.DropImpactMass, 0.001)
+	require.InDelta(t, 0.50, p.cfg.DropShake, 0.001)
 	require.True(t, p.cfg.ShowCollider)
 	p.mu.Unlock()
 
@@ -575,7 +595,7 @@ func TestOverlayStyleAndConfigActions(t *testing.T) {
 	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnEvent{OnEvent: &pluginv1.OnEventRequest{
 		Event: &pluginv1.OnEventRequest_StreamEvent{StreamEvent: &pluginv1.StreamEvent{Id: "cfg-ev1", Platform: "twitch", Kind: "sub", DisplayName: "Tester", StreamSessionId: 1}},
 	}}})
-	for _, key := range []string{"btn_mixed_burst", "btn_fizz_bubbles", "btn_shake_jar", "btn_empty_jar", "btn_redrop_session", "btn_replay_last", "btn_reset_physics", "btn_clear_history"} {
+	for _, key := range []string{"btn_mixed_burst", "btn_fizz_bubbles", "btn_shake_jar", "btn_empty_jar", "btn_redrop_session", "btn_reset_physics"} {
 		resp := h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnConfigAction{
 			OnConfigAction: &pluginv1.OnConfigActionRequest{ActionKey: key},
 		}})
@@ -586,6 +606,45 @@ func TestOverlayStyleAndConfigActions(t *testing.T) {
 	require.NotEmpty(t, h.eventsByName("redrop"))
 	p.mu.Lock()
 	require.InDelta(t, DefaultConfig().DropImpactMass, p.cfg.DropImpactMass, 0.001)
-	require.Empty(t, p.drops)
+	require.Len(t, p.drops, 1, "Empty Jar must keep persisted session history")
 	p.mu.Unlock()
+}
+
+func TestReloadInstanceIDAndMonotonicSeq(t *testing.T) {
+	p1 := New()
+	h1 := newMockHostHarness(t, p1, nil)
+	h1.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{}}})
+	p1.TriggerTestDrop("twitch", "sub", 1)
+	p1.TriggerBubbles("tiktok", 5)
+
+	st1 := h1.eventsByName("state")
+	dr1 := h1.eventsByName("drop")
+	bb1 := h1.eventsByName("bubbles")
+	require.NotEmpty(t, st1)
+	require.NotEmpty(t, dr1)
+	require.NotEmpty(t, bb1)
+
+	inst1, _ := st1[0].payload["instance_id"].(string)
+	require.NotEmpty(t, inst1)
+	require.Equal(t, inst1, dr1[0].payload["instance_id"])
+	require.Equal(t, inst1, bb1[0].payload["instance_id"])
+	seq1, _ := bb1[0].payload["seq"].(float64)
+
+	// Simulate hot reload: brand new WASM instance starting slightly later
+	time.Sleep(2 * time.Millisecond)
+	p2 := New()
+	h2 := newMockHostHarness(t, p2, nil)
+	h2.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{}}})
+	p2.TriggerTestDrop("youtube", "super_chat", 10)
+
+	st2 := h2.eventsByName("state")
+	dr2 := h2.eventsByName("drop")
+	require.NotEmpty(t, st2)
+	require.NotEmpty(t, dr2)
+
+	inst2, _ := st2[0].payload["instance_id"].(string)
+	require.NotEmpty(t, inst2)
+	require.NotEqual(t, inst1, inst2, "reloaded instance must emit a distinct instance_id")
+	seq2, _ := dr2[0].payload["seq"].(float64)
+	require.Greater(t, seq2, seq1, "reloaded instance seq must exceed previous instance seq")
 }

@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 TARGET="${1:-all}"
 BIN_DIR="$ROOT_DIR/build/bin"
 WASM_OUT="$BIN_DIR/towncrier-streamjar.wasm"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.1}"
 
 run_lint() {
     echo "==> Checking code modernizations (go fix --diff)..."

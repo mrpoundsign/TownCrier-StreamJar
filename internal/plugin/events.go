@@ -40,12 +40,13 @@ type RecordedDrop struct {
 
 // BubbleBurst instructs the overlay to spawn fizzy rising heart bubbles inside the drink.
 type BubbleBurst struct {
-	Seq      uint64 `json:"seq"`
-	Count    int    `json:"count"`
-	Platform string `json:"platform"`
-	Color    string `json:"color"`
-	Accent   string `json:"accent"`
-	User     string `json:"user,omitempty"`
+	InstanceID string `json:"instance_id,omitempty"`
+	Seq        uint64 `json:"seq"`
+	Count      int    `json:"count"`
+	Platform   string `json:"platform"`
+	Color      string `json:"color"`
+	Accent     string `json:"accent"`
+	User       string `json:"user,omitempty"`
 }
 
 type sessionStoreData struct {

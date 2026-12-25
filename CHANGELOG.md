@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+### Added
+- Configurable **Drop Shake (%)** slider (default `50%`, `0–100%`) that jostles settled items on each incoming drop (debounced for back-to-back drops).
+- Subtle **0.5%-energy fizzy heart bubble micro-jiggle** when heart bubbles spawn inside the drink.
+
+### Changed
+- Fizzy heart bubbles now render above dropped tokens (still beneath the front glass highlight) and spawn randomly distributed throughout the vessel interior.
+- Consolidated session replay into a single **Redrop Session** action (automatically falls back to the previous stream when current session is empty/offline) and removed the **Clear Session History** option.
+
+### Fixed
+- Fixed live plugin reload and disable/enable breaking overlay events by seeding monotonic microsecond sequence numbers and tracking per-instance IDs.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

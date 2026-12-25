@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mrpoundsign/TownCrier/pkg/pluginsdk"
 	"github.com/mrpoundsign/TownCrier/pkg/pluginv1"
@@ -66,16 +67,30 @@ type StreamJarPlugin struct {
 	seenIDs       map[string]struct{}
 	lastSessionID int64
 	lastDrops     []RecordedDrop
+	instanceID    string
 	seq           uint64
 }
 
-// New constructs a StreamJarPlugin initialized with safe defaults.
+// New constructs a StreamJarPlugin initialized with safe defaults and a monotonic instance/sequence epoch.
 func New() *StreamJarPlugin {
+	now := time.Now()
 	return &StreamJarPlugin{
 		cfg:          DefaultConfig(),
 		assetVersion: 1,
 		seenIDs:      make(map[string]struct{}),
+		instanceID:   strconv.FormatInt(now.UnixNano(), 36),
+		seq:          uint64(now.UnixMicro()),
 	}
+}
+
+func (p *StreamJarPlugin) nextSeqLocked() uint64 {
+	now := uint64(time.Now().UnixMicro())
+	if now > p.seq {
+		p.seq = now
+	} else {
+		p.seq++
+	}
+	return p.seq
 }
 
 func cupSelectOptions() []*pluginv1.SelectOption {
@@ -115,11 +130,9 @@ func quickActionSelectOptions() []*pluginv1.SelectOption {
 		{Label: "Drop Test 500 Bits", Value: "test_cheer"},
 		{Label: "Drop Test $20 Super Chat", Value: "test_superchat"},
 		{Label: "Fizz Heart Bubbles", Value: "fizz"},
-		{Label: "Redrop Current Session", Value: "redrop"},
-		{Label: "Replay Last Stream", Value: "replay_last"},
+		{Label: "Redrop Session", Value: "redrop"},
 		{Label: "Shake Jar", Value: "shake"},
-		{Label: "Empty Jar (Keep History)", Value: "empty"},
-		{Label: "Clear Session History", Value: "clear_history"},
+		{Label: "Empty Jar", Value: "empty"},
 	}
 }
 
@@ -151,7 +164,7 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 		Name:                 "Stream Jar",
 		Version:              Version,
 		Author:               "mrpoundsign",
-		Description:          "Multi-platform physics tip jar overlay with 8 glass/vessel styles, custom SVG/PNG cups, spilling, optional fizzy heart bubbles for likes, live physics sliders, Redrop Current Session, and Replay Last Stream. Configure everything inside OBS & Overlays.",
+		Description:          "Multi-platform physics tip jar overlay with 8 glass/vessel styles, custom SVG/PNG cups, spilling, optional fizzy heart bubbles for likes, live physics sliders, and Redrop Session. Configure everything inside OBS & Overlays.",
 		IconSvg:              pluginIconSVG,
 		MinTowncrierVersion:  "0.3.0",
 		ApiVersion:           &pluginv1.ProtocolVersion{Major: 1, Minor: 1, Patch: 0, MinHostMinor: 1},
@@ -214,8 +227,9 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 					{Key: "drop_velocity", Label: "Drop Downward Velocity", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(3), MinValue: 0, MaxValue: 12, Step: 1},
 					{Key: "drop_spread_pct", Label: "Drop Horizontal Spread (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(65), MinValue: 0, MaxValue: 100, Step: 5},
 					{Key: "drop_impact_mass", Label: "Initial Drop Mass Boost (Splash)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(12), MinValue: 1, MaxValue: 40, Step: 1, Help: "Heavy mass multiplier on initial drop so new items plow & splash through settled tokens before returning to normal weight."},
+					{Key: "drop_shake_pct", Label: "Drop Shake (%)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(50), MinValue: 0, MaxValue: 100, Step: 5, Help: "Jostles settled items on each incoming drop (heart bubbles apply a subtle 0.5% fizz jiggle)."},
 					{Key: "max_bodies", Label: "Max Active Bodies", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(float64(def.MaxBodies)), MinValue: 40, MaxValue: 350, Step: 10},
-					{Key: "redrop_pace_ms", Label: "Redrop / Replay Pace (ms)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(float64(def.RedropPaceMs)), MinValue: 40, MaxValue: 400, Step: 10},
+					{Key: "redrop_pace_ms", Label: "Redrop Pace (ms)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, Section: "Physics", DefaultValue: numVal(float64(def.RedropPaceMs)), MinValue: 40, MaxValue: 400, Step: 10},
 					{Key: "allow_spill", Label: "Allow Rim Spilling", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Physics", DefaultValue: boolVal(def.AllowSpill)},
 
 					// Events & Likes
@@ -249,9 +263,8 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 			},
 		},
 		Actions: []*pluginv1.ActionDescriptor{
-			{Id: "redrop_session", Name: "Redrop Current Session", Category: "Stream Jar", Description: "Clear the jar and cascade all current-session events back into the vessel."},
-			{Id: "replay_last_stream", Name: "Replay Last Stream", Category: "Stream Jar", Description: "Clear the jar and replay drops from the previous stream session."},
-			{Id: "empty_jar", Name: "Empty Jar (Visual)", Category: "Stream Jar", Description: "Visually clear items from the jar without deleting session history."},
+			{Id: "redrop_session", Name: "Redrop Session", Category: "Stream Jar", Description: "Clear the jar and cascade the current (or last) stream session's events back into the vessel."},
+			{Id: "empty_jar", Name: "Empty Jar", Category: "Stream Jar", Description: "Visually clear items from the jar without deleting session history."},
 			{Id: "shake_jar", Name: "Shake Jar", Category: "Stream Jar", Description: "Apply a playful upward impulse to jostle settled items or trigger a spill.", ParamsSchema: []*pluginv1.SettingField{
 				{Key: "intensity", Label: "Intensity", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER, DefaultValue: numVal(1.0), MinValue: 0.2, MaxValue: 2.5, Step: 0.1},
 			}},
@@ -271,13 +284,11 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 		GlobalSettingsSchema: []*pluginv1.SettingField{
 			{Key: "overlay_url", Label: "Standalone OBS Overlay URL", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_INFO, Section: "Overlay Links", DefaultValue: infoVal(standaloneOverlayURL, true), Help: "All visual, vessel, physics, event, and custom cup controls live in Settings → OBS & Overlays."},
 			{Key: "custom_helper_url", Label: "Custom Cup Image Helper URL", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_INFO, Section: "Overlay Links", DefaultValue: infoVal(customCupHelperURL, true), Help: "Drag & drop any PNG, SVG, or WebP locally to copy a compact Data URI."},
-			{Key: "btn_redrop_session", Label: "Redrop Current Session", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Redrop Current Session")},
-			{Key: "btn_replay_last", Label: "Replay Last Stream", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Replay Last Stream")},
+			{Key: "btn_redrop_session", Label: "Redrop Session", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Redrop Session")},
 			{Key: "btn_mixed_burst", Label: "Drop Mixed Burst (12 Events)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Drop Mixed Burst")},
 			{Key: "btn_fizz_bubbles", Label: "Fizz Heart Bubbles", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Fizz Heart Bubbles")},
 			{Key: "btn_shake_jar", Label: "Shake Jar", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Shake Jar")},
-			{Key: "btn_empty_jar", Label: "Empty Jar (Keep History)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Empty Jar")},
-			{Key: "btn_clear_history", Label: "Clear Session History", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Clear Session History")},
+			{Key: "btn_empty_jar", Label: "Empty Jar", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Empty Jar")},
 			{Key: "btn_reset_physics", Label: "Reset Physics Defaults", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, Section: "Quick Controls", DefaultValue: btnVal("Reset Physics Defaults")},
 		},
 	}
@@ -352,8 +363,6 @@ func (p *StreamJarPlugin) OnConfigAction(actionKey string, _ *pluginv1.SettingsM
 	switch strings.TrimSpace(actionKey) {
 	case "btn_redrop_session":
 		p.TriggerRedrop()
-	case "btn_replay_last":
-		p.TriggerReplayLastStream()
 	case "btn_mixed_burst":
 		p.TriggerMixedBurst()
 	case "btn_fizz_bubbles":
@@ -362,8 +371,6 @@ func (p *StreamJarPlugin) OnConfigAction(actionKey string, _ *pluginv1.SettingsM
 		p.TriggerShake(1.15)
 	case "btn_empty_jar":
 		p.TriggerEmptyJar()
-	case "btn_clear_history":
-		p.TriggerClearHistory()
 	case "btn_reset_physics":
 		p.mu.Lock()
 		p.cfg.ResetPhysicsDefaults()
@@ -401,15 +408,15 @@ func (p *StreamJarPlugin) OnEvent(ev *pluginv1.StreamEvent) error {
 			p.sessionID = sid
 			p.drops = nil
 			p.seenIDs = make(map[string]struct{})
-			p.seq++
-			clearSeq := p.seq
+			clearSeq := p.nextSeqLocked()
+			instID := p.instanceID
 			p.mu.Unlock()
 
 			if archived {
 				p.saveLastSessionToKV()
 			}
 			p.saveSessionToKV()
-			p.broadcastJSON("clear", map[string]any{"seq": clearSeq, "total_events": 0})
+			p.broadcastJSON("clear", map[string]any{"instance_id": instID, "seq": clearSeq, "total_events": 0})
 			p.broadcastState()
 			return nil
 		}
@@ -424,8 +431,8 @@ func (p *StreamJarPlugin) OnEvent(ev *pluginv1.StreamEvent) error {
 	// Optional fizzy heart bubbles mode for TikTok / stream likes (never pollutes session drop history).
 	if burst, ok := EventToBubbles(ev, cfg); ok {
 		p.mu.Lock()
-		p.seq++
-		burst.Seq = p.seq
+		burst.InstanceID = p.instanceID
+		burst.Seq = p.nextSeqLocked()
 		p.mu.Unlock()
 		p.broadcastJSON("bubbles", burst)
 		return nil
@@ -444,13 +451,14 @@ func (p *StreamJarPlugin) OnEvent(ev *pluginv1.StreamEvent) error {
 		p.mu.Unlock()
 		return nil
 	}
-	p.seq++
-	dropSeq := p.seq
+	dropSeq := p.nextSeqLocked()
+	instID := p.instanceID
 	total := len(p.drops)
 	p.mu.Unlock()
 
 	p.saveSessionToKV()
 	p.broadcastJSON("drop", map[string]any{
+		"instance_id":  instID,
 		"seq":          dropSeq,
 		"event_id":     drop.EventID,
 		"summary":      drop.Summary,
@@ -470,8 +478,6 @@ func (p *StreamJarPlugin) RunAction(req *pluginv1.RunActionRequest) (*pluginv1.R
 	switch strings.TrimSpace(req.GetActionId()) {
 	case "redrop_session":
 		p.TriggerRedrop()
-	case "replay_last_stream":
-		p.TriggerReplayLastStream()
 	case "empty_jar":
 		p.TriggerEmptyJar()
 	case "shake_jar":
@@ -526,18 +532,15 @@ func (p *StreamJarPlugin) runQuickAction(action string) {
 		p.TriggerBubbles("tiktok", 10)
 	case "redrop":
 		p.TriggerRedrop()
-	case "replay_last":
-		p.TriggerReplayLastStream()
 	case "shake":
 		p.TriggerShake(1.15)
 	case "empty":
 		p.TriggerEmptyJar()
-	case "clear_history":
-		p.TriggerClearHistory()
 	}
 }
 
-// TriggerRedrop clears the overlay visually and cascades all session drops back into the vessel.
+// TriggerRedrop clears the overlay visually and cascades the current session back into the vessel
+// (automatically falling back to the last session when current is empty or offline).
 func (p *StreamJarPlugin) TriggerRedrop() int {
 	p.mu.Lock()
 	host := p.host
@@ -563,74 +566,51 @@ func (p *StreamJarPlugin) TriggerRedrop() int {
 	tokens := p.collectSessionTokensLocked()
 	total := len(p.drops)
 	pace := p.cfg.RedropPaceMs
+	source := "current"
+	activeID := p.sessionID
+	lastDrops := append([]RecordedDrop(nil), p.lastDrops...)
+	p.mu.Unlock()
+
 	if len(tokens) == 0 {
-		p.mu.Unlock()
+		source = "last"
+		if len(lastDrops) == 0 && host != nil {
+			if lastID, fetched := fetchLastStreamFromEventLog(host, activeID, cfg); len(fetched) > 0 {
+				lastDrops = fetched
+				p.mu.Lock()
+				p.lastSessionID = lastID
+				p.lastDrops = append([]RecordedDrop(nil), fetched...)
+				p.mu.Unlock()
+				p.saveLastSessionToKV()
+			}
+		}
+		totalToks := 0
+		for _, d := range lastDrops {
+			totalToks += len(d.Tokens)
+		}
+		tokens = make([]DropToken, 0, totalToks)
+		for _, d := range lastDrops {
+			tokens = append(tokens, d.Tokens...)
+		}
+		total = len(lastDrops)
+	}
+
+	if len(tokens) == 0 {
 		return 0
 	}
-	p.seq++
-	seq := p.seq
+
+	p.mu.Lock()
+	seq := p.nextSeqLocked()
+	instID := p.instanceID
 	p.mu.Unlock()
 
 	p.broadcastJSON("redrop", map[string]any{
+		"instance_id":  instID,
 		"seq":          seq,
-		"source":       "current",
+		"source":       source,
 		"pace_ms":      pace,
 		"tokens":       tokens,
 		"total_events": total,
-		"label":        fmt.Sprintf("Redropping current session (%d items)", len(tokens)),
-	})
-	return len(tokens)
-}
-
-// TriggerReplayLastStream clears the overlay visually and replays drops from the previous stream session
-// (from archived KV first, falling back to TownCrier's Event Log on hosts supporting eventlog.v1).
-func (p *StreamJarPlugin) TriggerReplayLastStream() int {
-	p.mu.Lock()
-	host := p.host
-	cfg := p.cfg
-	activeID := p.sessionID
-	drops := append([]RecordedDrop(nil), p.lastDrops...)
-	pace := p.cfg.RedropPaceMs
-	p.mu.Unlock()
-
-	if len(drops) == 0 && host != nil {
-		if lastID, fetched := fetchLastStreamFromEventLog(host, activeID, cfg); len(fetched) > 0 {
-			drops = fetched
-			p.mu.Lock()
-			p.lastSessionID = lastID
-			p.lastDrops = append([]RecordedDrop(nil), fetched...)
-			p.mu.Unlock()
-			p.saveLastSessionToKV()
-		}
-	}
-	if len(drops) == 0 {
-		return 0
-	}
-
-	totalToks := 0
-	for _, d := range drops {
-		totalToks += len(d.Tokens)
-	}
-	tokens := make([]DropToken, 0, totalToks)
-	for _, d := range drops {
-		tokens = append(tokens, d.Tokens...)
-	}
-	if len(tokens) == 0 {
-		return 0
-	}
-
-	p.mu.Lock()
-	p.seq++
-	seq := p.seq
-	p.mu.Unlock()
-
-	p.broadcastJSON("redrop", map[string]any{
-		"seq":          seq,
-		"source":       "last",
-		"pace_ms":      pace,
-		"tokens":       tokens,
-		"total_events": len(drops),
-		"label":        fmt.Sprintf("Replaying last stream (%d items)", len(tokens)),
+		"label":        fmt.Sprintf("Redropping session (%d items)", len(tokens)),
 	})
 	return len(tokens)
 }
@@ -638,36 +618,23 @@ func (p *StreamJarPlugin) TriggerReplayLastStream() int {
 // TriggerEmptyJar clears active overlay bodies without erasing persisted session history.
 func (p *StreamJarPlugin) TriggerEmptyJar() {
 	p.mu.Lock()
-	p.seq++
-	seq := p.seq
+	seq := p.nextSeqLocked()
+	instID := p.instanceID
 	total := len(p.drops)
 	p.mu.Unlock()
-	p.broadcastJSON("clear", map[string]any{"seq": seq, "total_events": total})
-}
-
-// TriggerClearHistory wipes persisted session drops and empties the overlay.
-func (p *StreamJarPlugin) TriggerClearHistory() {
-	p.mu.Lock()
-	p.drops = nil
-	p.seenIDs = make(map[string]struct{})
-	p.seq++
-	seq := p.seq
-	p.mu.Unlock()
-
-	p.saveSessionToKV()
-	p.broadcastJSON("clear", map[string]any{"seq": seq, "total_events": 0})
-	p.broadcastState()
+	p.broadcastJSON("clear", map[string]any{"instance_id": instID, "seq": seq, "total_events": total})
 }
 
 // TriggerShake applies a playful impulse to all active bodies and bubbles inside the cup.
 func (p *StreamJarPlugin) TriggerShake(intensity float64) {
 	p.mu.Lock()
-	p.seq++
-	seq := p.seq
+	seq := p.nextSeqLocked()
+	instID := p.instanceID
 	p.mu.Unlock()
 	p.broadcastJSON("shake", map[string]any{
-		"seq":       seq,
-		"intensity": clampFloat(intensity, 0.2, 2.5),
+		"instance_id": instID,
+		"seq":         seq,
+		"intensity":   clampFloat(intensity, 0.2, 2.5),
 	})
 }
 
@@ -685,16 +652,17 @@ func (p *StreamJarPlugin) TriggerBubbles(platform string, count int) {
 		primary, accent = "#c084fc", "#f0abfc"
 	}
 	p.mu.Lock()
-	p.seq++
-	seq := p.seq
+	seq := p.nextSeqLocked()
+	instID := p.instanceID
 	p.mu.Unlock()
 	p.broadcastJSON("bubbles", BubbleBurst{
-		Seq:      seq,
-		Count:    count,
-		Platform: plat,
-		Color:    primary,
-		Accent:   accent,
-		User:     "TestViewer",
+		InstanceID: instID,
+		Seq:        seq,
+		Count:      count,
+		Platform:   plat,
+		Color:      primary,
+		Accent:     accent,
+		User:       "TestViewer",
 	})
 }
 
@@ -705,8 +673,8 @@ func (p *StreamJarPlugin) TriggerTestDrop(platform, kind string, amount float64)
 		return true
 	}
 	p.mu.Lock()
-	p.seq++
-	seq := p.seq
+	seq := p.nextSeqLocked()
+	instID := p.instanceID
 	cfg := p.cfg
 	total := len(p.drops)
 	p.mu.Unlock()
@@ -716,6 +684,7 @@ func (p *StreamJarPlugin) TriggerTestDrop(platform, kind string, amount float64)
 		return false
 	}
 	p.broadcastJSON("drop", map[string]any{
+		"instance_id":  instID,
 		"seq":          seq,
 		"event_id":     drop.EventID,
 		"summary":      drop.Summary,
@@ -728,8 +697,8 @@ func (p *StreamJarPlugin) TriggerTestDrop(platform, kind string, amount float64)
 // TriggerMixedBurst broadcasts a diverse 12-event burst for testing physics and spilling.
 func (p *StreamJarPlugin) TriggerMixedBurst() int {
 	p.mu.Lock()
-	p.seq++
-	seq := p.seq
+	seq := p.nextSeqLocked()
+	instID := p.instanceID
 	cfg := p.cfg
 	total := len(p.drops)
 	p.mu.Unlock()
@@ -740,6 +709,7 @@ func (p *StreamJarPlugin) TriggerMixedBurst() int {
 		tokens = append(tokens, d.Tokens...)
 	}
 	p.broadcastJSON("drop", map[string]any{
+		"instance_id":  instID,
 		"seq":          seq,
 		"event_id":     fmt.Sprintf("burst_%d", seq),
 		"summary":      fmt.Sprintf("Mixed Burst! (%d items)", len(tokens)),
@@ -785,8 +755,9 @@ func (p *StreamJarPlugin) collectSessionTokensLocked() []DropToken {
 func (p *StreamJarPlugin) broadcastState() {
 	p.mu.Lock()
 	payload := map[string]any{
+		"instance_id":    p.instanceID,
 		"seq":            p.seq,
-		"asset_version":  p.assetVersion,
+		"asset_version":  fmt.Sprintf("%s-%d", p.instanceID, p.assetVersion),
 		"config":         p.cfg,
 		"cup":            p.buildCupPayloadLocked(),
 		"total_events":   len(p.drops),
@@ -799,7 +770,8 @@ func (p *StreamJarPlugin) broadcastState() {
 func (p *StreamJarPlugin) broadcastConfig() {
 	p.mu.Lock()
 	payload := map[string]any{
-		"asset_version": p.assetVersion,
+		"instance_id":   p.instanceID,
+		"asset_version": fmt.Sprintf("%s-%d", p.instanceID, p.assetVersion),
 		"config":        p.cfg,
 		"cup":           p.buildCupPayloadLocked(),
 	}

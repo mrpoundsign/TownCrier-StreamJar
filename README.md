@@ -1,6 +1,6 @@
 # TownCrier Stream Jar
 
-A sandboxed WebAssembly (`wasip1/wasm`) overlay plugin for [TownCrier](https://github.com/mrpoundsign/TownCrier) that drops multi-platform stream events into a customizable glass/vessel with real 2D rigid-body physics, heavy splash impacts, rim spilling, optional fizzy TikTok heart bubbles, live sliders, **Redrop Current Session**, and **Replay Last Stream**.
+A sandboxed WebAssembly (`wasip1/wasm`) overlay plugin for [TownCrier](https://github.com/mrpoundsign/TownCrier) that drops multi-platform stream events into a customizable glass/vessel with real 2D rigid-body physics, heavy splash impacts, rim spilling, optional fizzy TikTok heart bubbles, live sliders, and **Redrop Session**.
 
 Requires TownCrier **`v0.3.0`+** (Plugin API `v1.1.0`; core jar also works on `v0.2.0`+, and optional historical Event Log backfill/replay activates automatically on `v0.5.0-beta2`+).
 
@@ -12,8 +12,8 @@ Requires TownCrier **`v0.3.0`+** (Plugin API `v1.1.0`; core jar also works on `v
   - `http://127.0.0.1:8765/plugins/com.github.mrpoundsign.streamjar/overlay/custom-cup-helper.html`
 - **Offline Matter.js 2D Physics & Splash Impact**: Bundled `matter.min.js` (v0.20.0, MIT) with 4× physics sub-stepping, thick outward-offset walls, speed clamping, configurable **Initial Drop Mass Boost** (so new drops plow & splash through settled items before smoothly returning to normal weight), sleeping settled bodies, and real open-top rim spilling.
 - **Optional Fizzy Heart Bubbles for Likes**: Off by default — enable **Heart Bubbles (Fizzy)** under **Events & Likes** so TikTok (and other platform) `like` events rise as glossy heart bubbles inside the cup interior and pop at the rim without cluttering session drop history. Also switchable to **Solid Heart Tokens**.
-- **Redrop Current Session & Replay Last Stream**: Current-session events are persisted in plugin KV and automatically archived when a new stream starts (plus optional Event Log backfill/fallback on TownCrier `v0.5.0-beta2`+).
-- **Bot Actions**: `redrop_session`, `replay_last_stream`, `empty_jar`, `shake_jar`, `drop_test`, `fizz_bubbles`, and `set_cup`.
+- **Redrop Session**: Current-session events are persisted in plugin KV and automatically archived when a new stream starts; **Redrop Session** replays the current session when active and automatically falls back to the previous session when empty/offline (with optional Event Log backfill on TownCrier `v0.5.0-beta2`+).
+- **Bot Actions**: `redrop_session`, `empty_jar`, `shake_jar`, `drop_test`, `fizz_bubbles`, and `set_cup`.
 
 ## OBS Overlay URL
 
