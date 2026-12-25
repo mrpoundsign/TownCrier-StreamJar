@@ -92,7 +92,24 @@
   <div id="jar-counter"></div>
 </div>
 <script src="/overlay/assets/sdk.js"></script>
-<script src="vendor/matter.min.js"></script>
-<script src="jar.js"></script>
+<script>
+  (function () {
+    'use strict';
+    var base = '/plugins/com.github.mrpoundsign.streamjar/overlay/';
+    var params = new URLSearchParams(window.location.search);
+    var token = params.get('token') || '';
+    var suffix = token ? ('?token=' + encodeURIComponent(token)) : '';
+    var scripts = [base + 'vendor/matter.min.js' + suffix, base + 'jar.js' + suffix];
+    function loadNext(i) {
+      if (i >= scripts.length) return;
+      var s = document.createElement('script');
+      s.src = scripts[i];
+      s.async = false;
+      s.onload = function () { loadNext(i + 1); };
+      document.body.appendChild(s);
+    }
+    loadNext(0);
+  })();
+</script>
 </body>
 </html>

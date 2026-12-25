@@ -300,6 +300,17 @@ func TestBuiltInCupsAndOverlayAssets(t *testing.T) {
 	_, _, ok, err := p.GetOverlayAsset("does-not-exist.svg")
 	require.NoError(t, err)
 	require.False(t, ok)
+
+	_, idxBody, idxOK, idxErr := p.GetOverlayAsset("index.html")
+	require.NoError(t, idxErr)
+	require.True(t, idxOK)
+	idxHTML := string(idxBody)
+	require.NotContains(t, idxHTML, `src="vendor/matter.min.js"`)
+	require.NotContains(t, idxHTML, `src="jar.js"`)
+	require.Contains(t, idxHTML, "/plugins/com.github.mrpoundsign.streamjar/overlay/")
+	require.Contains(t, idxHTML, "vendor/matter.min.js")
+	require.Contains(t, idxHTML, "jar.js")
+	require.Contains(t, idxHTML, "token=")
 }
 
 func TestSanitizeCustomImage(t *testing.T) {

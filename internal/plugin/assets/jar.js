@@ -1056,6 +1056,7 @@
 
   if (window.TownCrierOverlay && typeof window.TownCrierOverlay.connect === 'function') {
     const sdk = window.TownCrierOverlay.connect({
+      widgetId: queryParams.get('widget') || 'streamjar',
       events: ['state', 'drop', 'bubbles', 'redrop', 'clear', 'shake', 'config'],
       connectInPreview: true
     });

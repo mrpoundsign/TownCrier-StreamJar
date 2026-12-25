@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-24
+
+### Fixed
+- Fixed Stream Jar failing to load in TownCrier **Individual Browser Sources** mode (`/plugins/com.github.mrpoundsign.streamjar/overlay?widget=streamjar` without a trailing slash) by switching `index.html` script loading to absolute `/plugins/com.github.mrpoundsign.streamjar/overlay/...` URLs with `?token=` forwarding and defaulting `widgetId` to `'streamjar'` in `jar.js`.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added
