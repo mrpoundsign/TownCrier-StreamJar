@@ -81,6 +81,56 @@
   function shouldDrawRemoteOnGem(hasCustomCell, showIcons) {
     return hasCustomCell && showIcons;
   }
+  function normalizeAvatarMode(raw) {
+    switch (typeof raw === "string" ? raw.toLowerCase().trim() : "") {
+      case "off":
+        return "off";
+      case "subs":
+        return "subs";
+      case "follows":
+        return "follows";
+      case "subs_and_follows":
+        return "subs_and_follows";
+      default:
+        return "subs";
+    }
+  }
+  function shouldUseAvatarForToken(token, mode, showIcons) {
+    if (!showIcons || mode === "off") return false;
+    switch ((token.kind ?? "").toLowerCase().trim()) {
+      case "sub":
+      case "resub":
+      case "sub_upgrade":
+      case "gift_sub":
+      case "gift_redemption":
+        return mode === "subs" || mode === "subs_and_follows";
+      case "follow":
+        return mode === "follows" || mode === "subs_and_follows";
+      default:
+        return false;
+    }
+  }
+  function resolveTokenAvatarURL(token, authToken) {
+    const direct = (token.avatar_url ?? "").trim();
+    if (direct && !/\s/.test(direct) && /^https?:\/\//i.test(direct)) {
+      return direct;
+    }
+    const plat = (token.platform ?? "").toLowerCase().trim();
+    const userName = (token.user_name ?? "").trim();
+    if ((plat === "twitch" || plat === "kick") && userName !== "") {
+      const q = new URLSearchParams();
+      q.set("platform", plat);
+      q.set("user", userName);
+      const channel = (token.channel ?? "").trim();
+      if (channel) q.set("channel", channel);
+      if (authToken) q.set("token", authToken);
+      return "/api/overlay/avatar?" + q.toString();
+    }
+    return "";
+  }
+  function shouldDrawFollowPlusBadge(kind, hasAvatar, showIcons) {
+    return showIcons && hasAvatar && (kind ?? "").toLowerCase().trim() === "follow";
+  }
   function computeAlphaBounds(data, width, height, threshold = 8) {
     if (width <= 0 || height <= 0 || data.length < width * height * 4) {
       return null;
@@ -523,6 +573,9 @@
     if (typeof v.custom_gem_icons === "boolean") {
       patch.custom_gem_icons = v.custom_gem_icons;
     }
+    if (typeof v.avatar_mode === "string" && v.avatar_mode) {
+      patch.avatar_mode = normalizeAvatarMode(v.avatar_mode);
+    }
     return patch;
   }
 
@@ -820,6 +873,55 @@
     c.stroke();
     c.restore();
   }
+  function drawFollowPlusBadge(c, r) {
+    const br = Math.max(5.5, r * 0.25);
+    c.save();
+    c.translate(r * 0.56, -r * 0.56);
+    c.fillStyle = "#0284c7";
+    c.strokeStyle = "#0f172a";
+    c.lineWidth = Math.max(1.2, r * 0.07);
+    c.beginPath();
+    c.arc(0, 0, br, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.strokeStyle = "#ffffff";
+    c.lineWidth = Math.max(1.6, br * 0.34);
+    c.lineCap = "round";
+    const arm = br * 0.48;
+    c.beginPath();
+    c.moveTo(-arm, 0);
+    c.lineTo(arm, 0);
+    c.moveTo(0, -arm);
+    c.lineTo(0, arm);
+    c.stroke();
+    c.restore();
+  }
+  function drawAvatarMedallion(c, img, r, ringColor) {
+    const avR = r * 0.64;
+    const diam = avR * 2;
+    const nw = img.naturalWidth || img.width || 1;
+    const nh = img.naturalHeight || img.height || 1;
+    const scale = Math.max(diam / nw, diam / nh);
+    const dw = nw * scale;
+    const dh = nh * scale;
+    c.save();
+    c.beginPath();
+    c.arc(0, 0, avR, 0, Math.PI * 2);
+    c.closePath();
+    c.clip();
+    c.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+    c.restore();
+    c.save();
+    c.shadowColor = "rgba(2, 6, 23, 0.5)";
+    c.shadowBlur = 3;
+    c.shadowOffsetY = 1;
+    c.beginPath();
+    c.arc(0, 0, avR, 0, Math.PI * 2);
+    c.lineWidth = Math.max(1.6, r * 0.085);
+    c.strokeStyle = ringColor || "rgba(255, 255, 255, 0.92)";
+    c.stroke();
+    c.restore();
+  }
   function drawTwitchBitShape(c, r, color, accent) {
     c.shadowColor = "rgba(2, 6, 23, 0.5)";
     c.shadowBlur = r * 0.25;
@@ -951,7 +1053,7 @@
     c.fillStyle = "rgba(255, 255, 255, 0.28)";
     c.fill();
   }
-  function buildProceduralTokenSprite(token, radius) {
+  function buildProceduralTokenSprite(token, radius, suppressOverlay = false) {
     const pad = 6;
     const size = Math.ceil((radius + pad) * 2);
     const dpr = 2;
@@ -974,9 +1076,11 @@
       return { canvas: off, size };
     }
     drawStandardGemBody(c, token.shape, r, color, accent);
-    drawGlyph(c, token.glyph, r, accent === color ? "#ffffff" : accent);
-    if (token.badge === "gift") {
-      drawGiftBowBadge(c, r);
+    if (!suppressOverlay) {
+      drawGlyph(c, token.glyph, r, accent === color ? "#ffffff" : accent);
+      if (token.badge === "gift") {
+        drawGiftBowBadge(c, r);
+      }
     }
     return { canvas: off, size };
   }
@@ -1000,7 +1104,7 @@
     }
     return out;
   }
-  function buildCustomGemTokenSprite(token, radius, cellCanvas, colorize, showIcons, hasRemoteImage, pixelated = false) {
+  function buildCustomGemTokenSprite(token, radius, cellCanvas, colorize, showIcons, hasRemoteImage, pixelated = false, suppressBadge = false) {
     const pad = 6;
     const size = Math.ceil((radius + pad) * 2);
     const dpr = 2;
@@ -1037,7 +1141,7 @@
       drawGlyph(c, token.glyph, r, accent === color ? "#ffffff" : accent);
       c.restore();
     }
-    if (shouldDrawGiftBowBadge(token.badge, showIcons)) {
+    if (!suppressBadge && shouldDrawGiftBowBadge(token.badge, showIcons)) {
       drawGiftBowBadge(c, r);
     }
     return { canvas: off, size };
@@ -1086,7 +1190,8 @@
       like_mode: "off",
       gem_style: "default",
       custom_gem_colorize: true,
-      custom_gem_icons: true
+      custom_gem_icons: true,
+      avatar_mode: "subs"
     };
     let cup = null;
     let cupSignature = "";
@@ -1117,7 +1222,7 @@
     const bubblePaletteCache = /* @__PURE__ */ new Map();
     const tokenImgCache = /* @__PURE__ */ new Map();
     function getRemoteTokenImage(url) {
-      if (!url || !/^https?:\/\//i.test(url)) return null;
+      if (!url || !/^https?:\/\//i.test(url) && !/^\/api\/overlay\/avatar\?/i.test(url)) return null;
       const cached = tokenImgCache.get(url);
       if (cached) return cached;
       if (tokenImgCache.size > 160) {
@@ -1338,9 +1443,11 @@
       const prevStyle = cfg.gem_style;
       const prevColorize = cfg.custom_gem_colorize;
       const prevIcons = cfg.custom_gem_icons;
+      const prevAvatarMode = cfg.avatar_mode;
       if (nextCfg && typeof nextCfg === "object") {
         cfg = Object.assign({}, cfg, nextCfg);
         cfg.gem_style = normalizeGemStyle(cfg.gem_style);
+        cfg.avatar_mode = normalizeAvatarMode(cfg.avatar_mode);
       }
       engine.gravity.y = typeof cfg.gravity === "number" ? cfg.gravity : 1;
       for (const b of dynamicBodies) {
@@ -1389,6 +1496,9 @@
       }
       updateCounter();
       wakeAllBodies();
+      if (prevAvatarMode !== cfg.avatar_mode) {
+        render();
+      }
     }
     function updateCounter() {
       if (!cfg.show_counter) {
@@ -1410,16 +1520,24 @@
         toastEl.classList.remove("visible");
       }, 2800);
     }
-    function getProceduralSprite(token, radius) {
-      const key = [token.shape, token.color, token.accent, token.glyph, token.badge || "", Math.round(radius)].join("|");
+    function getProceduralSprite(token, radius, suppressOverlay = false) {
+      const key = [
+        token.shape,
+        token.color,
+        token.accent,
+        token.glyph,
+        token.badge || "",
+        suppressOverlay ? "a" : "g",
+        Math.round(radius)
+      ].join("|");
       const cached = spriteCache.get(key);
       if (cached) return cached;
-      const entry = buildProceduralTokenSprite(token, radius);
+      const entry = buildProceduralTokenSprite(token, radius, suppressOverlay);
       if (spriteCache.size > 200) spriteCache.clear();
       spriteCache.set(key, entry);
       return entry;
     }
-    function getCustomGemSprite(token, cellKey, cellCanvas, radius, hasRemoteImage) {
+    function getCustomGemSprite(token, cellKey, cellCanvas, radius, hasRemoteImage, suppressBadge = false) {
       const colorize = effectiveShouldColorize(cfg.gem_style, cfg.custom_gem_colorize);
       const pixelated = cfg.gem_style === "pixel";
       const palKey = colorize ? resolveTokenPalette(token).key : "orig";
@@ -1433,6 +1551,7 @@
         colorize ? "c" : "o",
         cfg.custom_gem_icons ? "i" : "n",
         hasRemoteImage ? "r" : "g",
+        suppressBadge ? "nb" : "b",
         pixelated ? "p" : "s",
         Math.round(radius)
       ].join("|");
@@ -1445,7 +1564,8 @@
         colorize,
         cfg.custom_gem_icons,
         hasRemoteImage,
-        pixelated
+        pixelated,
+        suppressBadge
       );
       if (customSpriteCache.size > 220) customSpriteCache.clear();
       customSpriteCache.set(key, entry);
@@ -1822,14 +1942,27 @@
         const r = meta.radius;
         const cellKey = resolveActiveCellKey(tok, cfg.gem_style);
         const customCell = getActiveGemCell(cellKey);
-        const remote = tok.image_url ? getRemoteTokenImage(tok.image_url) : null;
+        const wantAvatar = shouldUseAvatarForToken(tok, cfg.avatar_mode, cfg.custom_gem_icons);
+        const avatarURL = wantAvatar ? resolveTokenAvatarURL(tok, authToken) : "";
+        const avatarEntry = avatarURL ? getRemoteTokenImage(avatarURL) : null;
+        const hasAvatar = !!(avatarEntry && avatarEntry.ready && !avatarEntry.failed);
+        const remote = !hasAvatar && tok.image_url ? getRemoteTokenImage(tok.image_url) : null;
         const hasRemote = !!(remote && remote.ready && !remote.failed);
         ctx.save();
         ctx.translate(b.position.x, b.position.y);
         ctx.rotate(b.angle);
-        if (customCell && cellKey) {
+        if (hasAvatar && avatarEntry) {
+          const sprite = customCell && cellKey ? getCustomGemSprite(tok, cellKey, customCell, r, true, true) : getProceduralSprite(tok, r, true);
+          ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
+          drawAvatarMedallion(ctx, avatarEntry.img, r);
+          if (shouldDrawGiftBowBadge(tok.badge, cfg.custom_gem_icons)) {
+            drawGiftBowBadge(ctx, r);
+          } else if (shouldDrawFollowPlusBadge(tok.kind, true, cfg.custom_gem_icons)) {
+            drawFollowPlusBadge(ctx, r);
+          }
+        } else if (customCell && cellKey) {
           const showRemoteOnGem = hasRemote && shouldDrawRemoteOnGem(true, cfg.custom_gem_icons);
-          const sprite = getCustomGemSprite(tok, cellKey, customCell, r, showRemoteOnGem);
+          const sprite = getCustomGemSprite(tok, cellKey, customCell, r, showRemoteOnGem, false);
           ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
           if (showRemoteOnGem && remote) {
             ctx.shadowColor = "rgba(2, 6, 23, 0.6)";
@@ -1843,7 +1976,7 @@
           ctx.shadowOffsetY = 2;
           drawAspectImage(ctx, remote.img, r * 2.18);
         } else {
-          const sprite = getProceduralSprite(tok, r);
+          const sprite = getProceduralSprite(tok, r, false);
           ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
         }
         ctx.restore();

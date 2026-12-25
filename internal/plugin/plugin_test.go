@@ -926,3 +926,83 @@ func TestCustomGemSheetSchemaAssetsPersistenceAndClear(t *testing.T) {
 	_, _, stillFound, _ := p2.GetOverlayAsset("custom-gems")
 	require.False(t, stillFound)
 }
+
+func TestAvatarModeSchemaConfigAndTokenUserMetadata(t *testing.T) {
+	p := New()
+	m := p.Manifest()
+	require.Len(t, m.GetOverlayWidgets(), 1)
+
+	var avatarField *pluginv1.SettingField
+	for _, f := range m.GetOverlayWidgets()[0].GetStyleSchema() {
+		if f.GetKey() == "avatar_mode" {
+			avatarField = f
+			break
+		}
+	}
+	require.NotNil(t, avatarField, "expected avatar_mode in StyleSchema")
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT, avatarField.GetType())
+	require.Equal(t, AvatarModeSubs, avatarField.GetDefaultValue().GetStringVal())
+	require.Len(t, avatarField.GetOptions(), 4)
+
+	cfg := DefaultConfig()
+	require.Equal(t, AvatarModeSubs, cfg.AvatarMode)
+
+	cfg.ApplyOverlayStyle(&pluginv1.SettingsMap{
+		Values: map[string]*pluginv1.SettingValue{
+			"avatar_mode": strVal(AvatarModeSubsAndFollows),
+		},
+	})
+	require.Equal(t, AvatarModeSubsAndFollows, cfg.AvatarMode)
+	require.Equal(t, AvatarModeSubsAndFollows, cfg.ToSettingsMap().GetValues()["avatar_mode"].GetStringVal())
+
+	cfg.ApplyOverlayStyle(&pluginv1.SettingsMap{
+		Values: map[string]*pluginv1.SettingValue{
+			"avatar_mode": strVal("bogus"),
+		},
+	})
+	require.Equal(t, AvatarModeSubs, cfg.AvatarMode)
+
+	for _, kind := range []string{"sub", "gift_sub", "follow"} {
+		ev := &pluginv1.StreamEvent{
+			Id:              "ev_" + kind,
+			Platform:        "twitch",
+			Channel:         "mrpoundsign",
+			Kind:            kind,
+			UserName:        "loyalviewer",
+			DisplayName:     "LoyalViewer",
+			Count:           1,
+			TimestampUnixMs: 1700000000000,
+		}
+		drop, ok := EventToDrop(ev, cfg)
+		require.True(t, ok, "expected drop for %s", kind)
+		require.Equal(t, "loyalviewer", drop.UserName)
+		require.Equal(t, "mrpoundsign", drop.Channel)
+		require.NotEmpty(t, drop.Tokens)
+		require.Equal(t, "loyalviewer", drop.Tokens[0].UserName)
+		require.Equal(t, "mrpoundsign", drop.Tokens[0].Channel)
+	}
+
+	// Synthetic test drops leave UserName empty so overlays don't spam external avatar lookups.
+	testDrop := BuildTestDrop("twitch", "sub", 1, 99, cfg)
+	require.NotNil(t, testDrop)
+	require.Empty(t, testDrop.UserName)
+	require.Empty(t, testDrop.Tokens[0].UserName)
+
+	// Legacy RecordedDrop upgrade copies UserName/Channel onto sub/follow tokens when missing.
+	legacy := []RecordedDrop{
+		{
+			EventID:  "legacy_follow",
+			Platform: "kick",
+			Kind:     "follow",
+			User:     "KickFan",
+			UserName: "kickfan",
+			Channel:  "mrpoundsign",
+			Tokens: []DropToken{
+				{ID: "legacy_follow_0", Platform: "kick", Kind: "follow", Shape: "circle", Glyph: "follow"},
+			},
+		},
+	}
+	require.True(t, upgradeRecordedDrops(legacy, nil))
+	require.Equal(t, "kickfan", legacy[0].Tokens[0].UserName)
+	require.Equal(t, "mrpoundsign", legacy[0].Tokens[0].Channel)
+}

@@ -11,6 +11,8 @@ export type GemStyle =
   | 'custom_3x3'
   | 'custom_single';
 
+export type AvatarMode = 'off' | 'subs' | 'follows' | 'subs_and_follows';
+
 export type GemShapeSlotKey =
   | 'circle'
   | 'box'
@@ -86,6 +88,7 @@ export interface JarConfig {
   gem_style: GemStyle;
   custom_gem_colorize: boolean;
   custom_gem_icons: boolean;
+  avatar_mode: AvatarMode;
 }
 
 export interface CupPayload {
@@ -110,6 +113,9 @@ export interface DropToken {
   accent?: string;
   glyph?: string;
   image_url?: string;
+  avatar_url?: string;
+  user_name?: string;
+  channel?: string;
   badge?: string;
   radius?: number;
   mass?: number;

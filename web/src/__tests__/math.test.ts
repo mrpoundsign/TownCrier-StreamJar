@@ -110,6 +110,7 @@ describe('parseStylePatch', () => {
       gem_style: 'custom_3x3',
       custom_gem_colorize: false,
       custom_gem_icons: true,
+      avatar_mode: 'subs_and_follows',
     });
     expect(patch).toEqual({
       cup_id: 'wine_glass',
@@ -121,11 +122,17 @@ describe('parseStylePatch', () => {
       gem_style: 'custom_3x3',
       custom_gem_colorize: false,
       custom_gem_icons: true,
+      avatar_mode: 'subs_and_follows',
     });
   });
 
-  it('falls back safely on invalid gem_style values', () => {
-    expect(parseStylePatch({ gem_style: 'bogus' })).toEqual({ gem_style: 'default' });
+  it('falls back safely on invalid gem_style and avatar_mode values', () => {
+    expect(parseStylePatch({ gem_style: 'bogus', avatar_mode: 'invalid' })).toEqual({
+      gem_style: 'default',
+      avatar_mode: 'subs',
+    });
+    expect(parseStylePatch({ avatar_mode: 'follows' })).toEqual({ avatar_mode: 'follows' });
+    expect(parseStylePatch({ avatar_mode: 'off' })).toEqual({ avatar_mode: 'off' });
     expect(parseStylePatch({ gem_style: 'pixel' })).toEqual({ gem_style: 'pixel' });
     expect(parseStylePatch({ gem_style: 'crystal' })).toEqual({ gem_style: 'crystal' });
     expect(parseStylePatch({ gem_style: 'bezel' })).toEqual({ gem_style: 'bezel' });

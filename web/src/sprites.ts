@@ -323,6 +323,65 @@ export function drawGiftBowBadge(c: CanvasRenderingContext2D, r: number): void {
   c.restore();
 }
 
+export function drawFollowPlusBadge(c: CanvasRenderingContext2D, r: number): void {
+  const br = Math.max(5.5, r * 0.25);
+  c.save();
+  c.translate(r * 0.56, -r * 0.56);
+  c.fillStyle = '#0284c7';
+  c.strokeStyle = '#0f172a';
+  c.lineWidth = Math.max(1.2, r * 0.07);
+  c.beginPath();
+  c.arc(0, 0, br, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+
+  c.strokeStyle = '#ffffff';
+  c.lineWidth = Math.max(1.6, br * 0.34);
+  c.lineCap = 'round';
+  const arm = br * 0.48;
+  c.beginPath();
+  c.moveTo(-arm, 0);
+  c.lineTo(arm, 0);
+  c.moveTo(0, -arm);
+  c.lineTo(0, arm);
+  c.stroke();
+  c.restore();
+}
+
+export function drawAvatarMedallion(
+  c: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  r: number,
+  ringColor?: string,
+): void {
+  const avR = r * 0.64;
+  const diam = avR * 2;
+  const nw = img.naturalWidth || img.width || 1;
+  const nh = img.naturalHeight || img.height || 1;
+  const scale = Math.max(diam / nw, diam / nh);
+  const dw = nw * scale;
+  const dh = nh * scale;
+
+  c.save();
+  c.beginPath();
+  c.arc(0, 0, avR, 0, Math.PI * 2);
+  c.closePath();
+  c.clip();
+  c.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+  c.restore();
+
+  c.save();
+  c.shadowColor = 'rgba(2, 6, 23, 0.5)';
+  c.shadowBlur = 3;
+  c.shadowOffsetY = 1;
+  c.beginPath();
+  c.arc(0, 0, avR, 0, Math.PI * 2);
+  c.lineWidth = Math.max(1.6, r * 0.085);
+  c.strokeStyle = ringColor || 'rgba(255, 255, 255, 0.92)';
+  c.stroke();
+  c.restore();
+}
+
 function drawTwitchBitShape(c: CanvasRenderingContext2D, r: number, color: string, accent: string): void {
   c.shadowColor = 'rgba(2, 6, 23, 0.5)';
   c.shadowBlur = r * 0.25;
@@ -474,7 +533,11 @@ function drawStandardGemBody(
   c.fill();
 }
 
-export function buildProceduralTokenSprite(token: DropToken, radius: number): CachedSprite {
+export function buildProceduralTokenSprite(
+  token: DropToken,
+  radius: number,
+  suppressOverlay = false,
+): CachedSprite {
   const pad = 6;
   const size = Math.ceil((radius + pad) * 2);
   const dpr = 2;
@@ -501,10 +564,11 @@ export function buildProceduralTokenSprite(token: DropToken, radius: number): Ca
   }
 
   drawStandardGemBody(c, token.shape, r, color, accent);
-  drawGlyph(c, token.glyph, r, accent === color ? '#ffffff' : accent);
-
-  if (token.badge === 'gift') {
-    drawGiftBowBadge(c, r);
+  if (!suppressOverlay) {
+    drawGlyph(c, token.glyph, r, accent === color ? '#ffffff' : accent);
+    if (token.badge === 'gift') {
+      drawGiftBowBadge(c, r);
+    }
   }
 
   return { canvas: off, size };
@@ -545,6 +609,7 @@ export function buildCustomGemTokenSprite(
   showIcons: boolean,
   hasRemoteImage: boolean,
   pixelated = false,
+  suppressBadge = false,
 ): CachedSprite {
   const pad = 6;
   const size = Math.ceil((radius + pad) * 2);
@@ -589,7 +654,7 @@ export function buildCustomGemTokenSprite(
     c.restore();
   }
 
-  if (shouldDrawGiftBowBadge(token.badge, showIcons)) {
+  if (!suppressBadge && shouldDrawGiftBowBadge(token.badge, showIcons)) {
     drawGiftBowBadge(c, r);
   }
 

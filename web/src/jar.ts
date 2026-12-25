@@ -19,9 +19,14 @@ import {
   effectiveShouldColorize,
   isBuiltInGemStyle,
   isCustomGemStyle,
+  normalizeAvatarMode,
   normalizeGemStyle,
   resolveActiveCellKey,
+  resolveTokenAvatarURL,
+  shouldDrawFollowPlusBadge,
+  shouldDrawGiftBowBadge,
   shouldDrawRemoteOnGem,
+  shouldUseAvatarForToken,
   sliceGemSheet,
 } from './gems';
 import { resolveBubblePalette, resolveTokenPalette } from './palette';
@@ -41,6 +46,9 @@ import {
   buildCustomGemTokenSprite,
   buildProceduralTokenSprite,
   createPaletteMappedCanvas,
+  drawAvatarMedallion,
+  drawFollowPlusBadge,
+  drawGiftBowBadge,
   drawHeartPath,
   type CachedSprite,
 } from './sprites';
@@ -129,6 +137,7 @@ interface RemoteImageEntry {
     gem_style: 'default',
     custom_gem_colorize: true,
     custom_gem_icons: true,
+    avatar_mode: 'subs',
   };
 
   let cup: CupPayload | null = null;
@@ -165,7 +174,7 @@ interface RemoteImageEntry {
   const tokenImgCache = new Map<string, RemoteImageEntry>();
 
   function getRemoteTokenImage(url: string): RemoteImageEntry | null {
-    if (!url || !/^https?:\/\//i.test(url)) return null;
+    if (!url || (!/^https?:\/\//i.test(url) && !/^\/api\/overlay\/avatar\?/i.test(url))) return null;
     const cached = tokenImgCache.get(url);
     if (cached) return cached;
     if (tokenImgCache.size > 160) {
@@ -414,10 +423,12 @@ interface RemoteImageEntry {
     const prevStyle = cfg.gem_style;
     const prevColorize = cfg.custom_gem_colorize;
     const prevIcons = cfg.custom_gem_icons;
+    const prevAvatarMode = cfg.avatar_mode;
 
     if (nextCfg && typeof nextCfg === 'object') {
       cfg = Object.assign({}, cfg, nextCfg);
       cfg.gem_style = normalizeGemStyle(cfg.gem_style);
+      cfg.avatar_mode = normalizeAvatarMode(cfg.avatar_mode);
     }
     engine.gravity.y = typeof cfg.gravity === 'number' ? cfg.gravity : 1.0;
 
@@ -471,6 +482,9 @@ interface RemoteImageEntry {
     }
     updateCounter();
     wakeAllBodies();
+    if (prevAvatarMode !== cfg.avatar_mode) {
+      render();
+    }
   }
 
   function updateCounter(): void {
@@ -495,11 +509,19 @@ interface RemoteImageEntry {
     }, 2800);
   }
 
-  function getProceduralSprite(token: DropToken, radius: number): CachedSprite {
-    const key = [token.shape, token.color, token.accent, token.glyph, token.badge || '', Math.round(radius)].join('|');
+  function getProceduralSprite(token: DropToken, radius: number, suppressOverlay = false): CachedSprite {
+    const key = [
+      token.shape,
+      token.color,
+      token.accent,
+      token.glyph,
+      token.badge || '',
+      suppressOverlay ? 'a' : 'g',
+      Math.round(radius),
+    ].join('|');
     const cached = spriteCache.get(key);
     if (cached) return cached;
-    const entry = buildProceduralTokenSprite(token, radius);
+    const entry = buildProceduralTokenSprite(token, radius, suppressOverlay);
     if (spriteCache.size > 200) spriteCache.clear();
     spriteCache.set(key, entry);
     return entry;
@@ -511,6 +533,7 @@ interface RemoteImageEntry {
     cellCanvas: HTMLCanvasElement,
     radius: number,
     hasRemoteImage: boolean,
+    suppressBadge = false,
   ): CachedSprite {
     const colorize = effectiveShouldColorize(cfg.gem_style, cfg.custom_gem_colorize);
     const pixelated = cfg.gem_style === 'pixel';
@@ -525,6 +548,7 @@ interface RemoteImageEntry {
       colorize ? 'c' : 'o',
       cfg.custom_gem_icons ? 'i' : 'n',
       hasRemoteImage ? 'r' : 'g',
+      suppressBadge ? 'nb' : 'b',
       pixelated ? 'p' : 's',
       Math.round(radius),
     ].join('|');
@@ -538,6 +562,7 @@ interface RemoteImageEntry {
       cfg.custom_gem_icons,
       hasRemoteImage,
       pixelated,
+      suppressBadge,
     );
     if (customSpriteCache.size > 220) customSpriteCache.clear();
     customSpriteCache.set(key, entry);
@@ -953,16 +978,31 @@ interface RemoteImageEntry {
       const r = meta.radius;
       const cellKey = resolveActiveCellKey(tok, cfg.gem_style);
       const customCell = getActiveGemCell(cellKey);
-      const remote = tok.image_url ? getRemoteTokenImage(tok.image_url) : null;
+      const wantAvatar = shouldUseAvatarForToken(tok, cfg.avatar_mode, cfg.custom_gem_icons);
+      const avatarURL = wantAvatar ? resolveTokenAvatarURL(tok, authToken) : '';
+      const avatarEntry = avatarURL ? getRemoteTokenImage(avatarURL) : null;
+      const hasAvatar = !!(avatarEntry && avatarEntry.ready && !avatarEntry.failed);
+      const remote = !hasAvatar && tok.image_url ? getRemoteTokenImage(tok.image_url) : null;
       const hasRemote = !!(remote && remote.ready && !remote.failed);
 
       ctx.save();
       ctx.translate(b.position.x, b.position.y);
       ctx.rotate(b.angle);
 
-      if (customCell && cellKey) {
+      if (hasAvatar && avatarEntry) {
+        const sprite = customCell && cellKey
+          ? getCustomGemSprite(tok, cellKey, customCell, r, true, true)
+          : getProceduralSprite(tok, r, true);
+        ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
+        drawAvatarMedallion(ctx, avatarEntry.img, r);
+        if (shouldDrawGiftBowBadge(tok.badge, cfg.custom_gem_icons)) {
+          drawGiftBowBadge(ctx, r);
+        } else if (shouldDrawFollowPlusBadge(tok.kind, true, cfg.custom_gem_icons)) {
+          drawFollowPlusBadge(ctx, r);
+        }
+      } else if (customCell && cellKey) {
         const showRemoteOnGem = hasRemote && shouldDrawRemoteOnGem(true, cfg.custom_gem_icons);
-        const sprite = getCustomGemSprite(tok, cellKey, customCell, r, showRemoteOnGem);
+        const sprite = getCustomGemSprite(tok, cellKey, customCell, r, showRemoteOnGem, false);
         ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
         if (showRemoteOnGem && remote) {
           ctx.shadowColor = 'rgba(2, 6, 23, 0.6)';
@@ -976,7 +1016,7 @@ interface RemoteImageEntry {
         ctx.shadowOffsetY = 2;
         drawAspectImage(ctx, remote.img, r * 2.18);
       } else {
-        const sprite = getProceduralSprite(tok, r);
+        const sprite = getProceduralSprite(tok, r, false);
         ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
       }
       ctx.restore();

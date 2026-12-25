@@ -140,6 +140,15 @@ func gemStyleSelectOptions() []*pluginv1.SelectOption {
 	}
 }
 
+func avatarModeSelectOptions() []*pluginv1.SelectOption {
+	return []*pluginv1.SelectOption{
+		{Label: "Off (Icons Only)", Value: AvatarModeOff},
+		{Label: "Subs & Gift Subs", Value: AvatarModeSubs},
+		{Label: "Follows Only", Value: AvatarModeFollows},
+		{Label: "Subs & Follows", Value: AvatarModeSubsAndFollows},
+	}
+}
+
 func linkVal(urlStr, label string) *pluginv1.SettingValue {
 	return &pluginv1.SettingValue{Kind: &pluginv1.SettingValue_LinkVal{LinkVal: &pluginv1.LinkValue{Url: urlStr, Label: label}}}
 }
@@ -275,6 +284,7 @@ func (p *StreamJarPlugin) Manifest() *pluginv1.Manifest {
 					{Key: "custom_gem_sheet", Label: "Custom Gem Image", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, Section: "Gem Style & Custom Sheet", FileExtensions: []string{".png", ".webp", ".svg", ".jpg", ".jpeg", ".gif"}, Placeholder: "Choose streamjar-gems-v1-3x3.png or a single gem PNG/SVG...", Help: "Used when Gem Style is Custom — 3×3 Shape Sheet or Custom — Single Gem."},
 					{Key: "custom_gem_colorize", Label: "Colorize Custom Gem (Black→White Palette)", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Gem Style & Custom Sheet", DefaultValue: boolVal(def.CustomGemColorize), Help: "ON for grayscale sheets (maps black→white into every platform, Bit & Super Chat palette). OFF to keep your upload's original colors."},
 					{Key: "custom_gem_icons", Label: "Show Icons & Gifts on Gems", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BOOL, Section: "Gem Style & Custom Sheet", DefaultValue: boolVal(def.CustomGemIcons), Help: "Layers platform logos, gift bows, glyphs, and TikTok/YouTube gift images on top of your gems."},
+					{Key: "avatar_mode", Label: "User Avatars on Gems", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_SELECT, Section: "Gem Style & Custom Sheet", DefaultValue: strVal(def.AvatarMode), Options: avatarModeSelectOptions(), Help: "Show circular user avatars inside sub and/or follow gems (Twitch & Kick via TownCrier avatar lookup, plus direct avatar URLs when provided). Automatically falls back to icons on miss."},
 					{Key: "gem_helper_url", Label: "Template & ChatGPT Helper", Type: pluginv1.SettingFieldType_SETTING_FIELD_TYPE_LINK, Section: "Gem Style & Custom Sheet", DefaultValue: linkVal(gemHelperURL, "Open Gem Template & Helper"), Help: "Download the 3×3 grayscale PNG template, view the 9-cell map, and copy the ChatGPT prompt."},
 				},
 			},

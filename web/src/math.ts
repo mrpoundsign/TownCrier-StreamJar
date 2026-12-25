@@ -1,5 +1,5 @@
 import type { CupPayload, JarConfig, Point } from './types';
-import { normalizeGemStyle } from './gems';
+import { normalizeAvatarMode, normalizeGemStyle } from './gems';
 
 export interface FloorBounds {
   minX: number;
@@ -156,6 +156,9 @@ export function parseStylePatch(values: Record<string, unknown> | null | undefin
   }
   if (typeof v.custom_gem_icons === 'boolean') {
     patch.custom_gem_icons = v.custom_gem_icons;
+  }
+  if (typeof v.avatar_mode === 'string' && v.avatar_mode) {
+    patch.avatar_mode = normalizeAvatarMode(v.avatar_mode);
   }
 
   return patch;

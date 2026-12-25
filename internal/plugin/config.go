@@ -21,6 +21,11 @@ const (
 	GemStyleBezel        = "bezel"
 	GemStyleCustom3x3    = "custom_3x3"
 	GemStyleCustomSingle = "custom_single"
+
+	AvatarModeOff            = "off"
+	AvatarModeSubs           = "subs"
+	AvatarModeFollows        = "follows"
+	AvatarModeSubsAndFollows = "subs_and_follows"
 )
 
 // Config stores all runtime settings for the Stream Jar plugin.
@@ -47,6 +52,7 @@ type Config struct {
 	CustomGemSheet    string `json:"-"`
 	CustomGemColorize bool   `json:"custom_gem_colorize"`
 	CustomGemIcons    bool   `json:"custom_gem_icons"`
+	AvatarMode        string `json:"avatar_mode"`
 
 	// Physics
 	Gravity      float64 `json:"gravity"`
@@ -100,6 +106,7 @@ func DefaultConfig() Config {
 		GemStyle:            GemStyleDefault,
 		CustomGemColorize:   true,
 		CustomGemIcons:      true,
+		AvatarMode:          AvatarModeSubs,
 		Gravity:             1.0,
 		Restitution:         0.35,
 		Friction:            0.25,
@@ -166,6 +173,7 @@ func (c *Config) Normalize() {
 	}
 
 	c.GemStyle = normalizeGemStyle(c.GemStyle)
+	c.AvatarMode = normalizeAvatarMode(c.AvatarMode)
 
 	c.Gravity = clampFloat(c.Gravity, 0.2, 3.0)
 	c.Restitution = clampFloat(c.Restitution, 0.0, 0.95)
@@ -237,6 +245,21 @@ func isBuiltInGemStyle(style string) bool {
 
 func isCustomGemStyle(style string) bool {
 	return style == GemStyleCustom3x3 || style == GemStyleCustomSingle
+}
+
+func normalizeAvatarMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case AvatarModeOff:
+		return AvatarModeOff
+	case AvatarModeSubs:
+		return AvatarModeSubs
+	case AvatarModeFollows:
+		return AvatarModeFollows
+	case AvatarModeSubsAndFollows:
+		return AvatarModeSubsAndFollows
+	default:
+		return AvatarModeSubs
+	}
 }
 
 func normalizeHexColor(raw, fallback string) string {
@@ -334,6 +357,9 @@ func (c *Config) ApplySettingsMap(m *pluginv1.SettingsMap) {
 	}
 	if hasSetting(m, "custom_gem_icons") {
 		c.CustomGemIcons = pluginsdk.GetSettingBool(m, "custom_gem_icons", c.CustomGemIcons)
+	}
+	if hasSetting(m, "avatar_mode") {
+		c.AvatarMode = pluginsdk.GetSettingString(m, "avatar_mode", c.AvatarMode)
 	}
 
 	if hasSetting(m, "gravity_pct") {
@@ -470,6 +496,7 @@ func (c Config) ToSettingsMap() *pluginv1.SettingsMap {
 			"gem_style":              str(c.GemStyle),
 			"custom_gem_colorize":    bl(c.CustomGemColorize),
 			"custom_gem_icons":       bl(c.CustomGemIcons),
+			"avatar_mode":            str(c.AvatarMode),
 			"gravity_pct":            num(math.Round(c.Gravity * 100)),
 			"bounciness_pct":         num(math.Round(c.Restitution * 100)),
 			"friction_pct":           num(math.Round(c.Friction * 100)),

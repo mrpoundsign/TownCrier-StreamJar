@@ -1,5 +1,6 @@
 import type {
   AlphaBounds,
+  AvatarMode,
   DropToken,
   GemCellKey,
   GemShapeSlotKey,
@@ -101,6 +102,71 @@ export function shouldDrawGiftBowBadge(badge: string | undefined, showIcons: boo
 
 export function shouldDrawRemoteOnGem(hasCustomCell: boolean, showIcons: boolean): boolean {
   return hasCustomCell && showIcons;
+}
+
+export function normalizeAvatarMode(raw: unknown): AvatarMode {
+  switch (typeof raw === 'string' ? raw.toLowerCase().trim() : '') {
+    case 'off':
+      return 'off';
+    case 'subs':
+      return 'subs';
+    case 'follows':
+      return 'follows';
+    case 'subs_and_follows':
+      return 'subs_and_follows';
+    default:
+      return 'subs';
+  }
+}
+
+export function shouldUseAvatarForToken(
+  token: Pick<DropToken, 'kind'>,
+  mode: AvatarMode,
+  showIcons: boolean,
+): boolean {
+  if (!showIcons || mode === 'off') return false;
+  switch ((token.kind ?? '').toLowerCase().trim()) {
+    case 'sub':
+    case 'resub':
+    case 'sub_upgrade':
+    case 'gift_sub':
+    case 'gift_redemption':
+      return mode === 'subs' || mode === 'subs_and_follows';
+    case 'follow':
+      return mode === 'follows' || mode === 'subs_and_follows';
+    default:
+      return false;
+  }
+}
+
+export function resolveTokenAvatarURL(
+  token: Pick<DropToken, 'avatar_url' | 'platform' | 'user_name' | 'channel'>,
+  authToken: string,
+): string {
+  const direct = (token.avatar_url ?? '').trim();
+  if (direct && !/\s/.test(direct) && /^https?:\/\//i.test(direct)) {
+    return direct;
+  }
+  const plat = (token.platform ?? '').toLowerCase().trim();
+  const userName = (token.user_name ?? '').trim();
+  if ((plat === 'twitch' || plat === 'kick') && userName !== '') {
+    const q = new URLSearchParams();
+    q.set('platform', plat);
+    q.set('user', userName);
+    const channel = (token.channel ?? '').trim();
+    if (channel) q.set('channel', channel);
+    if (authToken) q.set('token', authToken);
+    return '/api/overlay/avatar?' + q.toString();
+  }
+  return '';
+}
+
+export function shouldDrawFollowPlusBadge(
+  kind: string | undefined,
+  hasAvatar: boolean,
+  showIcons: boolean,
+): boolean {
+  return showIcons && hasAvatar && (kind ?? '').toLowerCase().trim() === 'follow';
 }
 
 export function computeAlphaBounds(

@@ -7,12 +7,16 @@ import {
   builtInSkinSheetURL,
   computeAlphaBounds,
   effectiveShouldColorize,
+  normalizeAvatarMode,
   normalizeGemStyle,
   resolveActiveCellKey,
   resolveShapeSlot,
+  resolveTokenAvatarURL,
+  shouldDrawFollowPlusBadge,
   shouldDrawGiftBowBadge,
   shouldDrawOverlayGlyph,
   shouldDrawRemoteOnGem,
+  shouldUseAvatarForToken,
 } from '../gems';
 
 describe('GEM_3X3_V1 metadata', () => {
@@ -112,5 +116,84 @@ describe('computeAlphaBounds & icon overlay helpers', () => {
     expect(shouldDrawRemoteOnGem(true, true)).toBe(true);
     expect(shouldDrawRemoteOnGem(true, false)).toBe(false);
     expect(shouldDrawRemoteOnGem(false, true)).toBe(false);
+  });
+});
+
+describe('avatar mode & URL resolution', () => {
+  it('normalizes avatar_mode values with safe subs default', () => {
+    expect(normalizeAvatarMode('off')).toBe('off');
+    expect(normalizeAvatarMode('subs')).toBe('subs');
+    expect(normalizeAvatarMode('follows')).toBe('follows');
+    expect(normalizeAvatarMode('subs_and_follows')).toBe('subs_and_follows');
+    expect(normalizeAvatarMode(' FOLLOWS ')).toBe('follows');
+    expect(normalizeAvatarMode('bogus')).toBe('subs');
+    expect(normalizeAvatarMode(undefined)).toBe('subs');
+  });
+
+  it('decides which token kinds show avatars for every mode', () => {
+    for (const kind of ['sub', 'resub', 'sub_upgrade', 'gift_sub', 'gift_redemption']) {
+      expect(shouldUseAvatarForToken({ kind }, 'off', true)).toBe(false);
+      expect(shouldUseAvatarForToken({ kind }, 'subs', true)).toBe(true);
+      expect(shouldUseAvatarForToken({ kind }, 'follows', true)).toBe(false);
+      expect(shouldUseAvatarForToken({ kind }, 'subs_and_follows', true)).toBe(true);
+      expect(shouldUseAvatarForToken({ kind }, 'subs_and_follows', false)).toBe(false);
+    }
+
+    expect(shouldUseAvatarForToken({ kind: 'follow' }, 'off', true)).toBe(false);
+    expect(shouldUseAvatarForToken({ kind: 'follow' }, 'subs', true)).toBe(false);
+    expect(shouldUseAvatarForToken({ kind: 'follow' }, 'follows', true)).toBe(true);
+    expect(shouldUseAvatarForToken({ kind: 'follow' }, 'subs_and_follows', true)).toBe(true);
+    expect(shouldUseAvatarForToken({ kind: 'follow' }, 'subs_and_follows', false)).toBe(false);
+
+    for (const kind of ['cheer', 'super_chat', 'gift', 'raid', 'redemption', 'like']) {
+      expect(shouldUseAvatarForToken({ kind }, 'subs_and_follows', true)).toBe(false);
+    }
+  });
+
+  it('prefers direct avatar_url and falls back to /api/overlay/avatar for Twitch & Kick', () => {
+    expect(
+      resolveTokenAvatarURL(
+        {
+          avatar_url: 'https://cdn.example.com/face.webp',
+          platform: 'tiktok',
+          user_name: 'tiktoker',
+        },
+        'tok123',
+      ),
+    ).toBe('https://cdn.example.com/face.webp');
+
+    expect(
+      resolveTokenAvatarURL(
+        {
+          platform: 'twitch',
+          user_name: 'Alice',
+          channel: 'mrpoundsign',
+        },
+        'secret tok',
+      ),
+    ).toBe('/api/overlay/avatar?platform=twitch&user=Alice&channel=mrpoundsign&token=secret+tok');
+
+    expect(
+      resolveTokenAvatarURL(
+        {
+          platform: 'kick',
+          user_name: 'KickUser',
+        },
+        '',
+      ),
+    ).toBe('/api/overlay/avatar?platform=kick&user=KickUser');
+
+    // No direct avatar_url and unsupported lookup platforms return empty string (falls back to icon).
+    expect(resolveTokenAvatarURL({ platform: 'tiktok', user_name: 'tt_user' }, 'tok')).toBe('');
+    expect(resolveTokenAvatarURL({ platform: 'youtube', user_name: 'yt_user' }, 'tok')).toBe('');
+    expect(resolveTokenAvatarURL({ platform: 'twitch', user_name: '   ' }, 'tok')).toBe('');
+  });
+
+  it('shows follow plus badge only when follow token has an active avatar and icons enabled', () => {
+    expect(shouldDrawFollowPlusBadge('follow', true, true)).toBe(true);
+    expect(shouldDrawFollowPlusBadge('follow', false, true)).toBe(false);
+    expect(shouldDrawFollowPlusBadge('follow', true, false)).toBe(false);
+    expect(shouldDrawFollowPlusBadge('sub', true, true)).toBe(false);
+    expect(shouldDrawFollowPlusBadge('gift_sub', true, true)).toBe(false);
   });
 });

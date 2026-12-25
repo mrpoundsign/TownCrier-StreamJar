@@ -21,12 +21,15 @@ type DropToken struct {
 	Shape    string  `json:"shape"` // circle, hex, star, box, heart, gem, shield, twitch_bit, kick_coin
 	Color    string  `json:"color"`
 	Accent   string  `json:"accent"`
-	Glyph    string  `json:"glyph"` // platform_*, follow, twitch_bit, kick_coin, yt_gift, star, gift, gem, coin, heart, rose, shield, bolt, crown, flame
-	ImageURL string  `json:"image_url,omitempty"`
-	Badge    string  `json:"badge,omitempty"`
-	Radius   float64 `json:"radius"`
-	Mass     float64 `json:"mass"`
-	Label    string  `json:"label"`
+	Glyph     string  `json:"glyph"` // platform_*, follow, twitch_bit, kick_coin, yt_gift, star, gift, gem, coin, heart, rose, shield, bolt, crown, flame
+	ImageURL  string  `json:"image_url,omitempty"`
+	AvatarURL string  `json:"avatar_url,omitempty"`
+	UserName  string  `json:"user_name,omitempty"`
+	Channel   string  `json:"channel,omitempty"`
+	Badge     string  `json:"badge,omitempty"`
+	Radius    float64 `json:"radius"`
+	Mass      float64 `json:"mass"`
+	Label     string  `json:"label"`
 }
 
 // RecordedDrop persists one stream event and its generated drop tokens for Redrop Current Session.
@@ -36,6 +39,8 @@ type RecordedDrop struct {
 	Platform    string      `json:"platform"`
 	Kind        string      `json:"kind"`
 	User        string      `json:"user"`
+	UserName    string      `json:"user_name,omitempty"`
+	Channel     string      `json:"channel,omitempty"`
 	Summary     string      `json:"summary"`
 	Tokens      []DropToken `json:"tokens"`
 }
@@ -156,6 +161,22 @@ func attachTokenMedia(tokens []DropToken, imageURL, badge string) {
 	}
 }
 
+func attachTokenUser(tokens []DropToken, ev *pluginv1.StreamEvent) {
+	if ev == nil {
+		return
+	}
+	userName := strings.TrimSpace(ev.GetUserName())
+	channel := strings.TrimSpace(ev.GetChannel())
+	for i := range tokens {
+		if userName != "" {
+			tokens[i].UserName = userName
+		}
+		if channel != "" {
+			tokens[i].Channel = channel
+		}
+	}
+}
+
 // EventToBubbles converts a like event into a fizzy heart bubble burst when LikeMode == "bubbles".
 func EventToBubbles(ev *pluginv1.StreamEvent, cfg Config) (*BubbleBurst, bool) {
 	if ev == nil {
@@ -262,6 +283,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		}
 		summary = user + " · " + tierLabel
 		tokens = makeTokens(evID, plat, kind, "circle", color, accent, glyph, summary, radius, 1.25, tokCount)
+		attachTokenUser(tokens, ev)
 
 	case "gift_sub", "gift_redemption":
 		if !cfg.EnableGiftSubs {
@@ -277,6 +299,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		}
 		tokens = makeTokens(evID, plat, kind, "box", color, accent, platformGlyph(plat), summary, 19, 1.15, tokCount)
 		attachTokenMedia(tokens, "", "gift")
+		attachTokenUser(tokens, ev)
 
 	case "cheer", "bits_badge_tier":
 		if !cfg.EnableCheers {
@@ -416,6 +439,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		}
 		summary = user + " · Followed!"
 		tokens = makeTokens(evID, plat, kind, "circle", "#0284c7", "#e0f2fe", "follow", summary, 17, 0.85, 1)
+		attachTokenUser(tokens, ev)
 
 	case "watch_streak":
 		if !cfg.EnableWatchStreaks {
@@ -455,6 +479,8 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		Platform:    plat,
 		Kind:        kind,
 		User:        user,
+		UserName:    strings.TrimSpace(ev.GetUserName()),
+		Channel:     strings.TrimSpace(ev.GetChannel()),
 		Summary:     summary,
 		Tokens:      tokens,
 	}, true
@@ -889,6 +915,17 @@ func upgradeRecordedDrops(drops []RecordedDrop, imgByID map[string]string) bool 
 			if imgURL != "" && strings.TrimSpace(tok.ImageURL) == "" {
 				tok.ImageURL = imgURL
 				changed = true
+			}
+			switch tKind {
+			case "sub", "resub", "sub_upgrade", "gift_sub", "gift_redemption", "follow":
+				if strings.TrimSpace(tok.UserName) == "" && strings.TrimSpace(d.UserName) != "" {
+					tok.UserName = strings.TrimSpace(d.UserName)
+					changed = true
+				}
+				if strings.TrimSpace(tok.Channel) == "" && strings.TrimSpace(d.Channel) != "" {
+					tok.Channel = strings.TrimSpace(d.Channel)
+					changed = true
+				}
 			}
 			switch tKind {
 			case "sub", "resub", "sub_upgrade":

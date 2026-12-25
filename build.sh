@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 TARGET="${1:-all}"
 BIN_DIR="$ROOT_DIR/build/bin"
 WASM_OUT="$BIN_DIR/towncrier-streamjar.wasm"
-VERSION="${VERSION:-0.3.0}"
+VERSION="${VERSION:-0.3.1}"
 
 build_web() {
     echo "==> Typechecking, testing, and bundling TypeScript overlay..."

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-25
+
+### Added
+- **User Avatars on Gems**: Added a **User Avatars on Gems** selector under **OBS & Overlays → Gem Style & Custom Sheet** (`Off (Icons Only)`, `Subs & Gift Subs` *(default)*, `Follows Only`, and `Subs & Follows`).
+  - Renders circular-clipped viewer avatars with a crisp ring directly inside platform-colored sub gems, gift sub squares (keeping the gold bow badge), and follow gems (adding a sky-blue **`+` corner badge** so follows stay distinct from subs).
+  - Resolves Twitch and Kick avatars via TownCrier's `/api/overlay/avatar` endpoint (plus direct `avatar_url` values when present) and automatically falls back to icons on miss or load failure.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
