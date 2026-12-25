@@ -355,35 +355,87 @@ func TestEventMappingAndTikTokLikeModes(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxTokensPerEvent = 10
 
-	// Twitch T3 resub
+	// Twitch T3 resub uses Twitch platform icon
 	d, ok := EventToDrop(&pluginv1.StreamEvent{Id: "e1", Platform: "twitch", Kind: "resub", DisplayName: "Alice", SubTier: "3000", Months: 14}, cfg)
 	require.True(t, ok)
 	require.Len(t, d.Tokens, 3)
-	require.Equal(t, "crown", d.Tokens[0].Glyph)
+	require.Equal(t, "platform_twitch", d.Tokens[0].Glyph)
+	require.Equal(t, "circle", d.Tokens[0].Shape)
+	require.Equal(t, "#facc15", d.Tokens[0].Accent)
 
-	// Gift sub bomb capped at MaxTokensPerEvent
+	// Other platform subs use their respective platform icons
+	for plat, wantGlyph := range map[string]string{
+		"youtube": "platform_youtube",
+		"kick":    "platform_kick",
+		"tiktok":  "platform_tiktok",
+	} {
+		ds, subOK := EventToDrop(&pluginv1.StreamEvent{Id: "sub-" + plat, Platform: plat, Kind: "sub", DisplayName: "Fan"}, cfg)
+		require.True(t, subOK)
+		require.Equal(t, wantGlyph, ds.Tokens[0].Glyph)
+	}
+
+	// Gift sub bomb capped at MaxTokensPerEvent, keeps platform icon + gift badge
 	d, ok = EventToDrop(&pluginv1.StreamEvent{Id: "e2", Platform: "twitch", Kind: "gift_sub", DisplayName: "Bob", Count: 50}, cfg)
 	require.True(t, ok)
 	require.Len(t, d.Tokens, 10)
+	require.Equal(t, "platform_twitch", d.Tokens[0].Glyph)
+	require.Equal(t, "gift", d.Tokens[0].Badge)
 
-	// Cheer below MinAmount is filtered
+	// Follow uses generic follow icon
+	d, ok = EventToDrop(&pluginv1.StreamEvent{Id: "fl1", Platform: "twitch", Kind: "follow", DisplayName: "NewPal"}, cfg)
+	require.True(t, ok)
+	require.Equal(t, "follow", d.Tokens[0].Glyph)
+	require.Equal(t, "circle", d.Tokens[0].Shape)
+
+	// Cheer below MinAmount is filtered; valid cheer uses Twitch Bit crystal
 	cfgMin := cfg
 	cfgMin.MinAmount = 100
 	_, ok = EventToDrop(&pluginv1.StreamEvent{Id: "e3", Platform: "twitch", Kind: "cheer", Amount: 50}, cfgMin)
 	require.False(t, ok)
 	d, ok = EventToDrop(&pluginv1.StreamEvent{Id: "e4", Platform: "twitch", Kind: "cheer", Amount: 500}, cfgMin)
 	require.True(t, ok)
-	require.Equal(t, "gem", d.Tokens[0].Shape)
+	require.Equal(t, "twitch_bit", d.Tokens[0].Shape)
+	require.Equal(t, "twitch_bit", d.Tokens[0].Glyph)
 
-	// YouTube Super Chat
+	// YouTube Super Chat & Super Sticker (with remote sticker image URL from EmoteSpans)
 	d, ok = EventToDrop(&pluginv1.StreamEvent{Id: "e5", Platform: "youtube", Kind: "super_chat", Amount: 20, Currency: "$"}, cfg)
 	require.True(t, ok)
 	require.Equal(t, "coin", d.Tokens[0].Glyph)
 
-	// Kick/TikTok gifts, charity, raid
-	d, ok = EventToDrop(&pluginv1.StreamEvent{Id: "e6", Platform: "tiktok", Kind: "gift", ItemName: "Rose", Count: 3}, cfg)
+	d, ok = EventToDrop(&pluginv1.StreamEvent{
+		Id: "stk1", Platform: "youtube", Kind: "super_sticker", Amount: 5, Currency: "$",
+		EmoteSpans: []*pluginv1.EmoteSpan{{Name: "Sticker", Url: "https://lh3.googleusercontent.com/sticker.png"}},
+	}, cfg)
+	require.True(t, ok)
+	require.Equal(t, "yt_gift", d.Tokens[0].Glyph)
+	require.Equal(t, "https://lh3.googleusercontent.com/sticker.png", d.Tokens[0].ImageURL)
+
+	// TikTok gift preserves remote gift symbol URL from EmoteSpans; YouTube gift uses yt_gift fallback
+	d, ok = EventToDrop(&pluginv1.StreamEvent{
+		Id: "e6", Platform: "tiktok", Kind: "gift", ItemName: "Rose", Count: 3,
+		EmoteSpans: []*pluginv1.EmoteSpan{{Name: "Rose", Url: "https://p16-webcast.tiktokcdn.com/rose.png"}},
+	}, cfg)
 	require.True(t, ok)
 	require.Equal(t, "rose", d.Tokens[0].Glyph)
+	require.Equal(t, "https://p16-webcast.tiktokcdn.com/rose.png", d.Tokens[0].ImageURL)
+
+	d, ok = EventToDrop(&pluginv1.StreamEvent{
+		Id: "ytg1", Platform: "youtube", Kind: "gift", ItemName: "Crown", Amount: 100, Currency: "jewels",
+		EmoteSpans: []*pluginv1.EmoteSpan{{Name: "Crown", Url: "https://lh3.googleusercontent.com/crown.png"}},
+	}, cfg)
+	require.True(t, ok)
+	require.Equal(t, "yt_gift", d.Tokens[0].Glyph)
+	require.Equal(t, "https://lh3.googleusercontent.com/crown.png", d.Tokens[0].ImageURL)
+
+	// Kick KicksGifted uses Kick penny/coin, RewardTitle fallback, and logarithmic token scaling
+	d, ok = EventToDrop(&pluginv1.StreamEvent{
+		Id: "kg1", Platform: "kick", Kind: "gift", RewardTitle: "Sub Bomb", Amount: 250, Count: 250, Currency: "kicks",
+	}, cfg)
+	require.True(t, ok)
+	require.Equal(t, "kick_coin", d.Tokens[0].Shape)
+	require.Equal(t, "kick_coin", d.Tokens[0].Glyph)
+	require.Contains(t, d.Summary, "Sub Bomb")
+	require.LessOrEqual(t, len(d.Tokens), 5, "Kick currency amount must scale logarithmically, not drop 250 tokens")
 
 	d, ok = EventToDrop(&pluginv1.StreamEvent{Id: "e7", Platform: "youtube", Kind: "charity_donation", Amount: 25}, cfg)
 	require.True(t, ok)

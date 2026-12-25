@@ -18,10 +18,12 @@ type DropToken struct {
 	ID       string  `json:"id"`
 	Platform string  `json:"platform"`
 	Kind     string  `json:"kind"`
-	Shape    string  `json:"shape"` // circle, hex, star, box, heart, gem, shield
+	Shape    string  `json:"shape"` // circle, hex, star, box, heart, gem, shield, twitch_bit, kick_coin
 	Color    string  `json:"color"`
 	Accent   string  `json:"accent"`
-	Glyph    string  `json:"glyph"` // star, gift, gem, coin, heart, rose, shield, bolt, crown, flame
+	Glyph    string  `json:"glyph"` // platform_*, follow, twitch_bit, kick_coin, yt_gift, star, gift, gem, coin, heart, rose, shield, bolt, crown, flame
+	ImageURL string  `json:"image_url,omitempty"`
+	Badge    string  `json:"badge,omitempty"`
 	Radius   float64 `json:"radius"`
 	Mass     float64 `json:"mass"`
 	Label    string  `json:"label"`
@@ -81,6 +83,40 @@ func normKind(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }
 
+func firstEventImageURL(ev *pluginv1.StreamEvent) string {
+	if ev == nil {
+		return ""
+	}
+	for _, sp := range ev.GetEmoteSpans() {
+		if sp == nil {
+			continue
+		}
+		u := strings.TrimSpace(sp.GetUrl())
+		if u == "" || strings.ContainsAny(u, " \t\r\n\x00") {
+			continue
+		}
+		if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+			return u
+		}
+	}
+	return ""
+}
+
+func platformGlyph(plat string) string {
+	switch plat {
+	case "twitch":
+		return "platform_twitch"
+	case "youtube":
+		return "platform_youtube"
+	case "kick":
+		return "platform_kick"
+	case "tiktok":
+		return "platform_tiktok"
+	default:
+		return "star"
+	}
+}
+
 func makeTokens(baseID, plat, kind, shape, color, accent, glyph, label string, radius, mass float64, count int) []DropToken {
 	count = max(1, count)
 	tokens := make([]DropToken, count)
@@ -103,6 +139,17 @@ func makeTokens(baseID, plat, kind, shape, color, accent, glyph, label string, r
 		}
 	}
 	return tokens
+}
+
+func attachTokenMedia(tokens []DropToken, imageURL, badge string) {
+	for i := range tokens {
+		if imageURL != "" {
+			tokens[i].ImageURL = imageURL
+		}
+		if badge != "" {
+			tokens[i].Badge = badge
+		}
+	}
 }
 
 // EventToBubbles converts a like event into a fizzy heart bubble burst when LikeMode == "bubbles".
@@ -186,7 +233,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		tokCount := 1
 		radius := 21.0
 		color, accent := platformSubColors(plat)
-		glyph := "star"
+		glyph := platformGlyph(plat)
 		tierLabel := "Sub"
 		switch kind {
 		case "resub":
@@ -202,7 +249,6 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 			tokCount = min(3, maxTok)
 			radius = 24
 			accent = "#facc15"
-			glyph = "crown"
 			tierLabel = "T3 " + tierLabel
 		case strings.Contains(tier, "2") || strings.Contains(tier, "2000"):
 			tokCount = min(2, maxTok)
@@ -211,7 +257,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 			tierLabel = "T2 " + tierLabel
 		}
 		summary = user + " · " + tierLabel
-		tokens = makeTokens(evID, plat, kind, "star", color, accent, glyph, summary, radius, 1.25, tokCount)
+		tokens = makeTokens(evID, plat, kind, "circle", color, accent, glyph, summary, radius, 1.25, tokCount)
 
 	case "gift_sub", "gift_redemption":
 		if !cfg.EnableGiftSubs {
@@ -225,7 +271,8 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		} else {
 			summary = fmt.Sprintf("%s · %d Gift Subs", user, n)
 		}
-		tokens = makeTokens(evID, plat, kind, "box", color, accent, "gift", summary, 19, 1.15, tokCount)
+		tokens = makeTokens(evID, plat, kind, "box", color, accent, platformGlyph(plat), summary, 19, 1.15, tokCount)
+		attachTokenMedia(tokens, "", "gift")
 
 	case "cheer", "bits_badge_tier":
 		if !cfg.EnableCheers {
@@ -241,7 +288,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		if kind == "bits_badge_tier" {
 			summary = fmt.Sprintf("%s · %d Bits Badge", user, bits)
 		}
-		tokens = makeTokens(evID, plat, kind, "gem", color, accent, "gem", summary, 17, 1.0, tokCount)
+		tokens = makeTokens(evID, plat, kind, "twitch_bit", color, accent, "twitch_bit", summary, 18, 1.0, tokCount)
 
 	case "super_chat", "super_sticker":
 		if !cfg.EnableSuperChats {
@@ -265,9 +312,12 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		glyph := "coin"
 		if kind == "super_sticker" {
 			shape = "hex"
-			glyph = "star"
+			glyph = "yt_gift"
 		}
 		tokens = makeTokens(evID, plat, kind, shape, color, accent, glyph, summary, 21, 1.35, tokCount)
+		if kind == "super_sticker" {
+			attachTokenMedia(tokens, firstEventImageURL(ev), "")
+		}
 
 	case "gift":
 		if !cfg.EnableGifts {
@@ -278,27 +328,48 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 		}
 		n := max(1, count)
 		tokCount := n
-		if amount >= 50 {
+		if strings.EqualFold(plat, "kick") && strings.EqualFold(strings.TrimSpace(ev.GetCurrency()), "kicks") && amount > 0 {
+			tokCount = clampInt(1+int(math.Log2(max(1.0, amount/50.0))), 1, maxTok)
+		} else if amount >= 50 {
 			tokCount = max(tokCount, 1+int(math.Log2(max(1.0, amount/25.0))))
 		}
 		tokCount = clampInt(tokCount, 1, maxTok)
 		item := strings.TrimSpace(ev.GetItemName())
+		if item == "" {
+			item = strings.TrimSpace(ev.GetRewardTitle())
+		}
 		if item == "" {
 			item = "Gift"
 		}
 		color, accent := giftColors(plat, item)
 		glyph := "gift"
 		shape := "hex"
-		if strings.Contains(strings.ToLower(item), "rose") {
-			glyph = "rose"
-			shape = "circle"
+		switch plat {
+		case "kick":
+			shape = "kick_coin"
+			glyph = "kick_coin"
+			color = "#d97706"
+			accent = "#53fc18"
+		case "youtube":
+			shape = "hex"
+			glyph = "yt_gift"
+		default:
+			if strings.Contains(strings.ToLower(item), "rose") {
+				glyph = "rose"
+				shape = "circle"
+			}
 		}
-		if n > 1 {
+		isKicks := plat == "kick" && strings.EqualFold(strings.TrimSpace(ev.GetCurrency()), "kicks")
+		switch {
+		case n > 1 && !isKicks:
 			summary = fmt.Sprintf("%s · %dx %s", user, n, item)
-		} else {
+		case isKicks && amount > 0:
+			summary = fmt.Sprintf("%s · %.0f Kicks (%s)", user, amount, item)
+		default:
 			summary = user + " · " + item
 		}
-		tokens = makeTokens(evID, plat, kind, shape, color, accent, glyph, summary, 18, 1.0, tokCount)
+		tokens = makeTokens(evID, plat, kind, shape, color, accent, glyph, summary, 18.5, 1.0, tokCount)
+		attachTokenMedia(tokens, firstEventImageURL(ev), "")
 
 	case "charity_donation":
 		if !cfg.EnableCharity {
@@ -340,7 +411,7 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 			return nil, false
 		}
 		summary = user + " · Followed!"
-		tokens = makeTokens(evID, plat, kind, "heart", "#38bdf8", "#bae6fd", "heart", summary, 16, 0.85, 1)
+		tokens = makeTokens(evID, plat, kind, "circle", "#0284c7", "#e0f2fe", "follow", summary, 17, 0.85, 1)
 
 	case "watch_streak":
 		if !cfg.EnableWatchStreaks {
@@ -388,13 +459,13 @@ func EventToDrop(ev *pluginv1.StreamEvent, cfg Config) (*RecordedDrop, bool) {
 func platformSubColors(plat string) (color, accent string) {
 	switch plat {
 	case "twitch":
-		return "#9146ff", "#e9d5ff"
+		return "#9146ff", "#ffffff"
 	case "youtube":
-		return "#ff0033", "#fecdd3"
+		return "#ff0033", "#ffffff"
 	case "kick":
 		return "#53fc18", "#052e16"
 	case "tiktok":
-		return "#ff2c55", "#25f4ee"
+		return "#0f172a", "#25f4ee"
 	default:
 		return "#38bdf8", "#e0f2fe"
 	}
@@ -533,27 +604,28 @@ func BuildTestDrop(platform, kind string, amount float64, seq uint64, cfg Config
 // BuildMixedBurst generates 12 multi-platform test drops to stress-test physics and rim spilling.
 func BuildMixedBurst(seq uint64, cfg Config) []RecordedDrop {
 	specs := []struct {
-		plat   string
-		kind   string
-		user   string
-		amount float64
-		count  int
-		item   string
-		tier   string
-		reward string
+		plat     string
+		kind     string
+		user     string
+		amount   float64
+		count    int
+		currency string
+		item     string
+		tier     string
+		reward   string
 	}{
-		{"twitch", "sub", "PixelFox", 0, 1, "", "1", ""},
-		{"twitch", "cheer", "ByteWizard", 500, 1, "", "", ""},
-		{"twitch", "gift_sub", "LunaLive", 0, 5, "", "1", ""},
-		{"youtube", "super_chat", "SynthWave", 20, 1, "", "", ""},
-		{"youtube", "super_sticker", "CoffeeDev", 5, 1, "", "", ""},
-		{"kick", "gift", "NeonRush", 15, 2, "Emerald Box", "", ""},
-		{"tiktok", "gift", "MochiChan", 10, 3, "Rose", "", ""},
-		{"twitch", "raid", "RetroAce", 0, 28, "", "", ""},
-		{"twitch", "redemption", "SnackBot", 0, 1, "", "", "Stretch!"},
-		{"youtube", "charity_donation", "KindSoul", 25, 1, "", "", ""},
-		{"twitch", "resub", "NightOwl", 0, 1, "", "3", ""},
-		{"tiktok", "follow", "StarDust", 0, 1, "", "", ""},
+		{"twitch", "sub", "PixelFox", 0, 1, "$", "", "1", ""},
+		{"twitch", "cheer", "ByteWizard", 500, 1, "$", "", "", ""},
+		{"twitch", "gift_sub", "LunaLive", 0, 3, "$", "", "1", ""},
+		{"youtube", "sub", "ChordLab", 0, 1, "$", "", "1", ""},
+		{"youtube", "super_chat", "SynthWave", 20, 1, "$", "", "", ""},
+		{"youtube", "gift", "CoffeeDev", 50, 1, "jewels", "Jewel Crown", "", ""},
+		{"kick", "sub", "TurboKai", 0, 1, "$", "", "1", ""},
+		{"kick", "gift", "NeonRush", 250, 250, "kicks", "Sub Bomb", "", "Sub Bomb"},
+		{"tiktok", "sub", "SparkJoy", 0, 1, "$", "", "1", ""},
+		{"tiktok", "gift", "MochiChan", 10, 3, "$", "Rose", "", ""},
+		{"twitch", "raid", "RetroAce", 0, 28, "$", "", "", ""},
+		{"tiktok", "follow", "StarDust", 0, 1, "$", "", "", ""},
 	}
 
 	testCfg := cfg
@@ -581,7 +653,7 @@ func BuildMixedBurst(seq uint64, cfg Config) []RecordedDrop {
 			DisplayName:     sp.user,
 			Amount:          sp.amount,
 			Count:           int32(sp.count),
-			Currency:        "$",
+			Currency:        sp.currency,
 			ItemName:        sp.item,
 			SubTier:         sp.tier,
 			RewardTitle:     sp.reward,

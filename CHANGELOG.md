@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-24
+
+### Added
+- Multi-platform token artwork compatible with TownCrier `v0.3.0+` (Plugin API `v1.1.0`):
+  - **Subs & Gift Subs**: Platform logo badges (Twitch Glitch, YouTube play button, Kick `K`, TikTok chromatic note), with a gold bow badge on gift subs.
+  - **Follows**: Generic person + `+` follow icon.
+  - **Twitch Bits**: Custom faceted crystal/diamond Bit cheermote shape.
+  - **Kick Gifts / Kicks**: Metallic penny/coin emblem with neon-green Kick `K`, `RewardTitle` fallback, and logarithmic `kicks` token scaling.
+  - **TikTok Gifts & YouTube Gifts / Super Stickers**: Renders real remote gift/sticker artwork directly from `StreamEvent.EmoteSpans` image URLs (with procedural fallbacks).
+
 ## [0.1.2] - 2026-12-24
 
 ### Fixed

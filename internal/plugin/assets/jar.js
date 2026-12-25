@@ -81,6 +81,29 @@
   let frontURL = '';
 
   const spriteCache = new Map();
+  const tokenImgCache = new Map();
+
+  function getRemoteTokenImage(url) {
+    if (!url || !/^https?:\/\//i.test(url)) return null;
+    const cached = tokenImgCache.get(url);
+    if (cached) return cached;
+    if (tokenImgCache.size > 160) {
+      tokenImgCache.clear();
+    }
+    const entry = { img: new Image(), ready: false, failed: false };
+    entry.img.referrerPolicy = 'no-referrer';
+    entry.img.decoding = 'async';
+    entry.img.onload = function () {
+      entry.ready = entry.img.naturalWidth > 0;
+      if (entry.ready) render();
+    };
+    entry.img.onerror = function () {
+      entry.failed = true;
+    };
+    tokenImgCache.set(url, entry);
+    entry.img.src = url;
+    return entry;
+  }
 
   // Physics engine with sleeping enabled so settled items consume near-zero CPU.
   const engine = Engine.create({
@@ -397,6 +420,130 @@
         c.quadraticCurveTo(-r * 0.34, -r * 0.02, 0, -r * 0.40);
         c.fill();
         break;
+      case 'platform_twitch': {
+        // Twitch Glitch speech bubble + eye bars
+        c.fillStyle = accent || '#ffffff';
+        c.beginPath();
+        c.moveTo(-r * 0.36, -r * 0.44);
+        c.lineTo(r * 0.42, -r * 0.44);
+        c.lineTo(r * 0.42, r * 0.14);
+        c.lineTo(r * 0.14, r * 0.42);
+        c.lineTo(-r * 0.06, r * 0.42);
+        c.lineTo(-r * 0.24, r * 0.56);
+        c.lineTo(-r * 0.24, r * 0.42);
+        c.lineTo(-r * 0.42, r * 0.42);
+        c.lineTo(-r * 0.42, -r * 0.26);
+        c.closePath();
+        c.fill();
+        c.fillStyle = '#9146ff';
+        c.fillRect(-r * 0.10, -r * 0.22, r * 0.12, r * 0.30);
+        c.fillRect(r * 0.14, -r * 0.22, r * 0.12, r * 0.30);
+        break;
+      }
+      case 'platform_youtube': {
+        // YouTube rounded play button
+        c.fillStyle = accent || '#ffffff';
+        c.beginPath();
+        c.roundRect(-r * 0.46, -r * 0.32, r * 0.92, r * 0.64, r * 0.18);
+        c.fill();
+        c.fillStyle = '#ff0033';
+        c.beginPath();
+        c.moveTo(-r * 0.12, -r * 0.17);
+        c.lineTo(r * 0.22, 0);
+        c.lineTo(-r * 0.12, r * 0.17);
+        c.closePath();
+        c.fill();
+        break;
+      }
+      case 'platform_kick': {
+        // Blocky geometric Kick K
+        c.fillStyle = accent || '#052e16';
+        c.beginPath();
+        c.moveTo(-r * 0.36, -r * 0.42);
+        c.lineTo(-r * 0.08, -r * 0.42);
+        c.lineTo(-r * 0.08, -r * 0.14);
+        c.lineTo(r * 0.12, -r * 0.42);
+        c.lineTo(r * 0.38, -r * 0.42);
+        c.lineTo(r * 0.12, 0);
+        c.lineTo(r * 0.38, r * 0.42);
+        c.lineTo(r * 0.12, r * 0.42);
+        c.lineTo(-r * 0.08, r * 0.14);
+        c.lineTo(-r * 0.08, r * 0.42);
+        c.lineTo(-r * 0.36, r * 0.42);
+        c.closePath();
+        c.fill();
+        break;
+      }
+      case 'platform_tiktok': {
+        // TikTok note with cyan/magenta chromatic offset
+        const drawNote = function (ox, oy, col) {
+          c.save();
+          c.translate(ox, oy);
+          c.fillStyle = col;
+          c.beginPath();
+          c.arc(-r * 0.10, r * 0.24, r * 0.20, 0, Math.PI * 2);
+          c.fill();
+          c.fillRect(r * 0.02, -r * 0.40, r * 0.13, r * 0.64);
+          c.beginPath();
+          c.moveTo(r * 0.02, -r * 0.40);
+          c.quadraticCurveTo(r * 0.32, -r * 0.36, r * 0.36, -r * 0.10);
+          c.lineTo(r * 0.22, -r * 0.06);
+          c.quadraticCurveTo(r * 0.18, -r * 0.22, r * 0.02, -r * 0.24);
+          c.closePath();
+          c.fill();
+          c.restore();
+        };
+        drawNote(-r * 0.07, -r * 0.04, '#25f4ee');
+        drawNote(r * 0.07, r * 0.04, '#ff2c55');
+        drawNote(0, 0, '#ffffff');
+        break;
+      }
+      case 'follow': {
+        // Generic person + plus follow icon
+        c.fillStyle = accent || '#e0f2fe';
+        c.beginPath();
+        c.arc(-r * 0.10, -r * 0.18, r * 0.19, 0, Math.PI * 2);
+        c.fill();
+        c.beginPath();
+        c.moveTo(-r * 0.42, r * 0.38);
+        c.quadraticCurveTo(-r * 0.42, r * 0.08, -r * 0.10, r * 0.08);
+        c.quadraticCurveTo(r * 0.22, r * 0.08, r * 0.22, r * 0.38);
+        c.closePath();
+        c.fill();
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = Math.max(2, r * 0.12);
+        c.beginPath();
+        c.moveTo(r * 0.32, -r * 0.24);
+        c.lineTo(r * 0.32, r * 0.10);
+        c.moveTo(r * 0.15, -r * 0.07);
+        c.lineTo(r * 0.49, -r * 0.07);
+        c.stroke();
+        break;
+      }
+      case 'yt_gift': {
+        // Faceted YouTube gift/jewel emblem
+        c.fillStyle = '#fde047';
+        c.beginPath();
+        c.moveTo(0, -r * 0.42);
+        c.lineTo(r * 0.34, -r * 0.12);
+        c.lineTo(r * 0.22, r * 0.36);
+        c.lineTo(-r * 0.22, r * 0.36);
+        c.lineTo(-r * 0.34, -r * 0.12);
+        c.closePath();
+        c.fill();
+        c.fillStyle = 'rgba(255,255,255,0.65)';
+        c.beginPath();
+        c.moveTo(0, -r * 0.42);
+        c.lineTo(r * 0.18, -r * 0.12);
+        c.lineTo(-r * 0.18, -r * 0.12);
+        c.closePath();
+        c.fill();
+        break;
+      }
+      case 'twitch_bit':
+      case 'kick_coin':
+        // Rendered directly by custom shape handlers in getTokenSprite.
+        break;
       case 'coin':
         c.font = 'bold ' + Math.round(r * 0.72) + 'px "Segoe UI", system-ui, sans-serif';
         c.textAlign = 'center';
@@ -412,7 +559,7 @@
   }
 
   function getTokenSprite(token, radius) {
-    const key = [token.shape, token.color, token.accent, token.glyph, Math.round(radius)].join('|');
+    const key = [token.shape, token.color, token.accent, token.glyph, token.badge || '', Math.round(radius)].join('|');
     if (spriteCache.has(key)) return spriteCache.get(key);
 
     const pad = 6;
@@ -428,6 +575,135 @@
     const r = radius;
     const color = token.color || '#38bdf8';
     const accent = token.accent || '#e0f2fe';
+
+    if (token.shape === 'twitch_bit') {
+      // Custom faceted Twitch Bit crystal/diamond cheermote
+      c.shadowColor = 'rgba(2, 6, 23, 0.5)';
+      c.shadowBlur = 5;
+      c.shadowOffsetY = 2;
+      c.beginPath();
+      c.moveTo(0, -r * 1.05);
+      c.lineTo(r * 0.86, r * 0.16);
+      c.lineTo(0, r * 1.02);
+      c.lineTo(-r * 0.86, r * 0.16);
+      c.closePath();
+      c.fillStyle = color;
+      c.fill();
+      c.shadowColor = 'transparent';
+
+      // Facets
+      c.fillStyle = 'rgba(255, 255, 255, 0.34)';
+      c.beginPath();
+      c.moveTo(0, -r * 1.05);
+      c.lineTo(-r * 0.86, r * 0.16);
+      c.lineTo(0, r * 0.06);
+      c.closePath();
+      c.fill();
+
+      c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      c.beginPath();
+      c.moveTo(0, -r * 1.05);
+      c.lineTo(r * 0.86, r * 0.16);
+      c.lineTo(0, r * 0.06);
+      c.closePath();
+      c.fill();
+
+      c.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      c.beginPath();
+      c.moveTo(0, r * 0.06);
+      c.lineTo(r * 0.86, r * 0.16);
+      c.lineTo(0, r * 1.02);
+      c.closePath();
+      c.fill();
+
+      c.lineWidth = 1.8;
+      c.strokeStyle = accent || '#ffffff';
+      c.beginPath();
+      c.moveTo(0, -r * 1.05);
+      c.lineTo(r * 0.86, r * 0.16);
+      c.lineTo(0, r * 1.02);
+      c.lineTo(-r * 0.86, r * 0.16);
+      c.closePath();
+      c.stroke();
+
+      c.strokeStyle = 'rgba(255,255,255,0.65)';
+      c.lineWidth = 1.1;
+      c.beginPath();
+      c.moveTo(-r * 0.86, r * 0.16);
+      c.lineTo(0, r * 0.06);
+      c.lineTo(r * 0.86, r * 0.16);
+      c.moveTo(0, -r * 1.05);
+      c.lineTo(0, r * 1.02);
+      c.stroke();
+
+      const entry = { canvas: off, size: size };
+      if (spriteCache.size > 200) spriteCache.clear();
+      spriteCache.set(key, entry);
+      return entry;
+    }
+
+    if (token.shape === 'kick_coin') {
+      // Metallic Kick penny/coin with bright neon green embossed K
+      c.shadowColor = 'rgba(2, 6, 23, 0.5)';
+      c.shadowBlur = 4;
+      c.shadowOffsetY = 2;
+      const coinGrad = c.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.08, 0, 0, r * 0.98);
+      coinGrad.addColorStop(0, '#fcd34d');
+      coinGrad.addColorStop(0.55, '#d97706');
+      coinGrad.addColorStop(1, '#92400e');
+      c.beginPath();
+      c.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+      c.fillStyle = coinGrad;
+      c.fill();
+      c.shadowColor = 'transparent';
+
+      c.lineWidth = 2;
+      c.strokeStyle = '#fde68a';
+      c.stroke();
+
+      c.beginPath();
+      c.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+      c.lineWidth = 1.3;
+      c.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      c.stroke();
+
+      c.fillStyle = '#052e16';
+      c.beginPath();
+      c.moveTo(-r * 0.31, -r * 0.41);
+      c.lineTo(-r * 0.04, -r * 0.41);
+      c.lineTo(-r * 0.04, -r * 0.12);
+      c.lineTo(r * 0.16, -r * 0.41);
+      c.lineTo(r * 0.40, -r * 0.41);
+      c.lineTo(r * 0.15, 0.02 * r);
+      c.lineTo(r * 0.40, r * 0.43);
+      c.lineTo(r * 0.16, r * 0.43);
+      c.lineTo(-r * 0.04, r * 0.16);
+      c.lineTo(-r * 0.04, r * 0.43);
+      c.lineTo(-r * 0.31, r * 0.43);
+      c.closePath();
+      c.fill();
+
+      c.fillStyle = '#53fc18';
+      c.beginPath();
+      c.moveTo(-r * 0.33, -r * 0.43);
+      c.lineTo(-r * 0.07, -r * 0.43);
+      c.lineTo(-r * 0.07, -r * 0.14);
+      c.lineTo(r * 0.13, -r * 0.43);
+      c.lineTo(r * 0.37, -r * 0.43);
+      c.lineTo(r * 0.12, 0);
+      c.lineTo(r * 0.37, r * 0.41);
+      c.lineTo(r * 0.13, r * 0.41);
+      c.lineTo(-r * 0.07, r * 0.14);
+      c.lineTo(-r * 0.07, r * 0.41);
+      c.lineTo(-r * 0.33, r * 0.41);
+      c.closePath();
+      c.fill();
+
+      const entry = { canvas: off, size: size };
+      if (spriteCache.size > 200) spriteCache.clear();
+      spriteCache.set(key, entry);
+      return entry;
+    }
 
     c.shadowColor = 'rgba(2, 6, 23, 0.45)';
     c.shadowBlur = 4;
@@ -487,6 +763,25 @@
     c.fill();
 
     drawGlyph(c, token.glyph, r, accent === color ? '#ffffff' : accent);
+
+    if (token.badge === 'gift') {
+      // Gold bow/ribbon accent at top-right for gift subs
+      c.save();
+      c.translate(r * 0.56, -r * 0.56);
+      c.fillStyle = '#facc15';
+      c.strokeStyle = '#713f12';
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.ellipse(-r * 0.14, 0, r * 0.16, r * 0.11, -0.45, 0, Math.PI * 2);
+      c.ellipse(r * 0.14, 0, r * 0.16, r * 0.11, 0.45, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.arc(0, 0, r * 0.08, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
 
     const entry = { canvas: off, size: size };
     if (spriteCache.size > 200) {
@@ -883,15 +1178,33 @@
       ctx.restore();
     }
 
-    // 2. Dynamic rigid-body tokens
+    // 2. Dynamic rigid-body tokens (remote gift/sticker images when available, procedural sprites otherwise)
     for (const b of dynamicBodies) {
       const meta = b.plugin;
       if (!meta || !meta.token) continue;
-      const sprite = getTokenSprite(meta.token, meta.radius);
+      const tok = meta.token;
+      const r = meta.radius;
       ctx.save();
       ctx.translate(b.position.x, b.position.y);
       ctx.rotate(b.angle);
-      ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
+      const remote = tok.image_url ? getRemoteTokenImage(tok.image_url) : null;
+      if (remote && remote.ready && !remote.failed) {
+        const box = r * 2.18;
+        const iw = remote.img.naturalWidth || 1;
+        const ih = remote.img.naturalHeight || 1;
+        const aspect = iw / ih;
+        let dw = box;
+        let dh = box;
+        if (aspect > 1) dh = box / aspect;
+        else dw = box * aspect;
+        ctx.shadowColor = 'rgba(2, 6, 23, 0.55)';
+        ctx.shadowBlur = 5;
+        ctx.shadowOffsetY = 2;
+        ctx.drawImage(remote.img, -dw / 2, -dh / 2, dw, dh);
+      } else {
+        const sprite = getTokenSprite(tok, r);
+        ctx.drawImage(sprite.canvas, -sprite.size / 2, -sprite.size / 2, sprite.size, sprite.size);
+      }
       ctx.restore();
     }
 
@@ -1039,12 +1352,13 @@
 
   function spawnPreviewDemo() {
     const demo = [
-      { shape: 'star', color: '#9146ff', accent: '#e9d5ff', glyph: 'star', radius: 21, mass: 1.2 },
-      { shape: 'gem', color: '#14b8a6', accent: '#99f6e4', glyph: 'gem', radius: 18, mass: 1.0 },
-      { shape: 'circle', color: '#f97316', accent: '#fed7aa', glyph: 'coin', radius: 21, mass: 1.3 },
-      { shape: 'box', color: '#53fc18', accent: '#052e16', glyph: 'gift', radius: 19, mass: 1.1 },
-      { shape: 'heart', color: '#ff2c55', accent: '#25f4ee', glyph: 'heart', radius: 17, mass: 0.9 },
-      { shape: 'shield', color: '#f59e0b', accent: '#fef08a', glyph: 'shield', radius: 20, mass: 1.3 }
+      { shape: 'circle', color: '#9146ff', accent: '#ffffff', glyph: 'platform_twitch', radius: 21, mass: 1.2 },
+      { shape: 'twitch_bit', color: '#a855f7', accent: '#f3e8ff', glyph: 'twitch_bit', radius: 19, mass: 1.0 },
+      { shape: 'circle', color: '#ff0033', accent: '#ffffff', glyph: 'platform_youtube', radius: 21, mass: 1.2 },
+      { shape: 'kick_coin', color: '#d97706', accent: '#53fc18', glyph: 'kick_coin', radius: 20, mass: 1.25 },
+      { shape: 'circle', color: '#0f172a', accent: '#25f4ee', glyph: 'platform_tiktok', radius: 20, mass: 1.1 },
+      { shape: 'box', color: '#9146ff', accent: '#ffffff', glyph: 'platform_twitch', badge: 'gift', radius: 19, mass: 1.15 },
+      { shape: 'circle', color: '#0284c7', accent: '#e0f2fe', glyph: 'follow', radius: 17, mass: 0.9 }
     ];
     enqueueTokens(demo, 95);
     if (cfg.like_mode === 'bubbles') {
