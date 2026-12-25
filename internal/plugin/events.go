@@ -83,11 +83,8 @@ func normKind(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }
 
-func firstEventImageURL(ev *pluginv1.StreamEvent) string {
-	if ev == nil {
-		return ""
-	}
-	for _, sp := range ev.GetEmoteSpans() {
+func firstSpanImageURL(spans []*pluginv1.EmoteSpan) string {
+	for _, sp := range spans {
 		if sp == nil {
 			continue
 		}
@@ -100,6 +97,13 @@ func firstEventImageURL(ev *pluginv1.StreamEvent) string {
 		}
 	}
 	return ""
+}
+
+func firstEventImageURL(ev *pluginv1.StreamEvent) string {
+	if ev == nil {
+		return ""
+	}
+	return firstSpanImageURL(ev.GetEmoteSpans())
 }
 
 func platformGlyph(plat string) string {
@@ -750,6 +754,20 @@ func querySessionDropsFromEventLog(host *pluginsdk.Host, sessionID int64, cfg Co
 			if kind == "message" || kind == "like" || kind == "" {
 				continue
 			}
+			spans := e.GetEmoteSpans()
+			itemName := ""
+			if kind == "gift" {
+				for _, sp := range spans {
+					if sp != nil && strings.TrimSpace(sp.GetName()) != "" {
+						itemName = strings.TrimSpace(sp.GetName())
+						break
+					}
+				}
+			}
+			currency := ""
+			if strings.EqualFold(e.GetPlatform(), "kick") && kind == "gift" && strings.Contains(strings.ToLower(e.GetRawText()), "kick") {
+				currency = "kicks"
+			}
 			ev := &pluginv1.StreamEvent{
 				Id:              id,
 				Platform:        e.GetPlatform(),
@@ -760,6 +778,9 @@ func querySessionDropsFromEventLog(host *pluginsdk.Host, sessionID int64, cfg Co
 				UserName:        e.GetUserName(),
 				DisplayName:     e.GetDisplayName(),
 				Text:            e.GetRawText(),
+				EmoteSpans:      spans,
+				ItemName:        itemName,
+				Currency:        currency,
 				StreamSessionId: sessionID,
 				Amount:          parseAmountHint(e.GetRawText()),
 				Count:           1,
@@ -782,6 +803,158 @@ func querySessionDropsFromEventLog(host *pluginsdk.Host, sessionID int64, cfg Co
 		offset = next
 	}
 	return drops
+}
+
+func fetchEventLogImageMap(host *pluginsdk.Host, sessionID int64) map[string]string {
+	if host == nil || sessionID <= 0 {
+		return nil
+	}
+	var out map[string]string
+	const pageSize uint32 = 500
+	var offset uint32
+	for {
+		resp, qErr := host.QueryEventLogs(&pluginv1.QueryEventLogsRequest{
+			SessionId: sessionID,
+			Limit:     pageSize,
+			Offset:    offset,
+		})
+		if qErr != nil || resp == nil {
+			break
+		}
+		entries := resp.GetEntries()
+		for _, e := range entries {
+			if e == nil || !e.GetIsPaidOrEvent() {
+				continue
+			}
+			id := strings.TrimSpace(e.GetId())
+			if id == "" {
+				continue
+			}
+			if imgURL := firstSpanImageURL(e.GetEmoteSpans()); imgURL != "" {
+				if out == nil {
+					out = make(map[string]string)
+				}
+				out[id] = imgURL
+			}
+		}
+		if !resp.GetHasMore() || len(entries) == 0 {
+			break
+		}
+		next := resp.GetNextOffset()
+		if next <= offset {
+			break
+		}
+		offset = next
+	}
+	return out
+}
+
+func dropsNeedMediaEnrichment(drops []RecordedDrop) bool {
+	for _, d := range drops {
+		k := normKind(d.Kind)
+		if k != "gift" && k != "super_sticker" {
+			continue
+		}
+		for _, tok := range d.Tokens {
+			if strings.TrimSpace(tok.ImageURL) == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// upgradeRecordedDrops migrates legacy pre-v0.1.3 KV tokens in-place to the new platform/bit/penny/follow
+// artwork and fills missing gift/super_sticker ImageURLs from Event Log EmoteSpans.
+func upgradeRecordedDrops(drops []RecordedDrop, imgByID map[string]string) bool {
+	changed := false
+	for i := range drops {
+		d := &drops[i]
+		kind := normKind(d.Kind)
+		plat := normPlatform(d.Platform)
+		imgURL := ""
+		if imgByID != nil && (kind == "gift" || kind == "super_sticker") {
+			imgURL = imgByID[strings.TrimSpace(d.EventID)]
+		}
+		for j := range d.Tokens {
+			tok := &d.Tokens[j]
+			tKind := normKind(tok.Kind)
+			if tKind == "" {
+				tKind = kind
+			}
+			tPlat := normPlatform(tok.Platform)
+			if tPlat == "custom" && plat != "custom" {
+				tPlat = plat
+			}
+			if imgURL != "" && strings.TrimSpace(tok.ImageURL) == "" {
+				tok.ImageURL = imgURL
+				changed = true
+			}
+			switch tKind {
+			case "sub", "resub", "sub_upgrade":
+				wantGlyph := platformGlyph(tPlat)
+				wantColor, wantAccent := platformSubColors(tPlat)
+				if tok.Glyph == "" || tok.Glyph == "star" || tok.Glyph == "crown" || tok.Shape == "star" {
+					tok.Shape = "circle"
+					tok.Glyph = wantGlyph
+					tok.Color = wantColor
+					if tok.Accent != "#facc15" && tok.Accent != "#e2e8f0" {
+						tok.Accent = wantAccent
+					}
+					changed = true
+				}
+			case "gift_sub", "gift_redemption":
+				wantGlyph := platformGlyph(tPlat)
+				wantColor, wantAccent := platformSubColors(tPlat)
+				if tok.Glyph == "" || tok.Glyph == "gift" || tok.Badge == "" {
+					tok.Shape = "box"
+					tok.Glyph = wantGlyph
+					tok.Color = wantColor
+					tok.Accent = wantAccent
+					tok.Badge = "gift"
+					changed = true
+				}
+			case "follow":
+				if tok.Glyph != "follow" || tok.Shape != "circle" {
+					tok.Shape = "circle"
+					tok.Glyph = "follow"
+					tok.Color = "#0284c7"
+					tok.Accent = "#e0f2fe"
+					changed = true
+				}
+			case "cheer", "bits_badge_tier":
+				if tok.Shape != "twitch_bit" || tok.Glyph != "twitch_bit" {
+					tok.Shape = "twitch_bit"
+					tok.Glyph = "twitch_bit"
+					changed = true
+				}
+			case "super_sticker":
+				if tok.Glyph == "" || tok.Glyph == "star" {
+					tok.Shape = "hex"
+					tok.Glyph = "yt_gift"
+					changed = true
+				}
+			case "gift":
+				switch tPlat {
+				case "kick":
+					if tok.Shape != "kick_coin" || tok.Glyph != "kick_coin" {
+						tok.Shape = "kick_coin"
+						tok.Glyph = "kick_coin"
+						tok.Color = "#d97706"
+						tok.Accent = "#53fc18"
+						changed = true
+					}
+				case "youtube":
+					if tok.Glyph == "" || tok.Glyph == "gift" {
+						tok.Shape = "hex"
+						tok.Glyph = "yt_gift"
+						changed = true
+					}
+				}
+			}
+		}
+	}
+	return changed
 }
 
 func parseAmountHint(text string) float64 {

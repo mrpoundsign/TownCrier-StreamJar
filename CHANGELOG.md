@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-24
+
+### Fixed
+- Fixed Event Log backfill dropping `EmoteSpans` gift/sticker image URLs, gift item names, and Kick currency hints when reconstructing drops from TownCrier history.
+- Automatically upgraded legacy pre-`v0.1.3` cached KV session drops in-place (on `Init` and `Redrop Session`) to the new platform, follow, Twitch Bit, and Kick penny artwork, enriched missing gift/sticker `image_url` values from TownCrier's Event Log DB, and merged any earlier active-session drops missed before plugin install.
+
 ## [0.1.3] - 2026-12-24
 
 ### Added

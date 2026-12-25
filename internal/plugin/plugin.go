@@ -1,8 +1,10 @@
 package plugin
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -316,28 +318,77 @@ func (p *StreamJarPlugin) Init(h *pluginsdk.Host) error {
 	p.loadCustomCupFromKV()
 	p.loadSessionFromKV()
 	p.loadLastSessionFromKV()
-
-	p.mu.Lock()
-	hasDrops := len(p.drops) > 0
-	cfg := p.cfg
-	p.mu.Unlock()
-
-	if !hasDrops {
-		if activeID, backfilled := backfillActiveSessionFromEventLog(h, cfg); activeID > 0 && len(backfilled) > 0 {
-			p.mu.Lock()
-			if len(p.drops) == 0 {
-				p.sessionID = activeID
-				for _, d := range backfilled {
-					p.recordDropLocked(d)
-				}
-			}
-			p.mu.Unlock()
-			p.saveSessionToKV()
-		}
-	}
+	p.upgradeAndEnrichSessionDrops(h)
 
 	p.broadcastState()
 	return nil
+}
+
+func (p *StreamJarPlugin) upgradeAndEnrichSessionDrops(host *pluginsdk.Host) {
+	p.mu.Lock()
+	cfg := p.cfg
+	curChanged := upgradeRecordedDrops(p.drops, nil)
+	lastChanged := upgradeRecordedDrops(p.lastDrops, nil)
+	curSID := p.sessionID
+	lastSID := p.lastSessionID
+	p.mu.Unlock()
+
+	if host != nil {
+		if activeID, backfilled := backfillActiveSessionFromEventLog(host, cfg); activeID > 0 && len(backfilled) > 0 {
+			p.mu.Lock()
+			if p.sessionID == 0 || p.sessionID == activeID {
+				p.sessionID = activeID
+				curSID = activeID
+				merged := false
+				for _, d := range backfilled {
+					if p.recordDropLocked(d) {
+						merged = true
+					}
+				}
+				if merged {
+					slices.SortFunc(p.drops, func(a, b RecordedDrop) int {
+						return cmp.Compare(a.TimestampMs, b.TimestampMs)
+					})
+					if len(p.drops) > maxSessionDrops {
+						p.drops = p.drops[len(p.drops)-maxSessionDrops:]
+					}
+					curChanged = true
+				}
+			}
+			p.mu.Unlock()
+		}
+
+		p.mu.Lock()
+		needCurImg := curSID > 0 && dropsNeedMediaEnrichment(p.drops)
+		needLastImg := lastSID > 0 && dropsNeedMediaEnrichment(p.lastDrops)
+		p.mu.Unlock()
+
+		if needCurImg {
+			if imgMap := fetchEventLogImageMap(host, curSID); len(imgMap) > 0 {
+				p.mu.Lock()
+				if upgradeRecordedDrops(p.drops, imgMap) {
+					curChanged = true
+				}
+				p.mu.Unlock()
+			}
+		}
+		if needLastImg {
+			if imgMap := fetchEventLogImageMap(host, lastSID); len(imgMap) > 0 {
+				p.mu.Lock()
+				if upgradeRecordedDrops(p.lastDrops, imgMap) {
+					lastChanged = true
+				}
+				p.mu.Unlock()
+			}
+		}
+	}
+
+	if curChanged {
+		p.saveSessionToKV()
+	}
+	if lastChanged {
+		p.saveLastSessionToKV()
+	}
 }
 
 // OnGlobalSettings applies updated settings pushed from TownCrier.
@@ -545,22 +596,9 @@ func (p *StreamJarPlugin) TriggerRedrop() int {
 	p.mu.Lock()
 	host := p.host
 	cfg := p.cfg
-	hasDrops := len(p.drops) > 0
 	p.mu.Unlock()
 
-	if !hasDrops && host != nil {
-		if activeID, backfilled := backfillActiveSessionFromEventLog(host, cfg); activeID > 0 && len(backfilled) > 0 {
-			p.mu.Lock()
-			if len(p.drops) == 0 {
-				p.sessionID = activeID
-				for _, d := range backfilled {
-					p.recordDropLocked(d)
-				}
-			}
-			p.mu.Unlock()
-			p.saveSessionToKV()
-		}
-	}
+	p.upgradeAndEnrichSessionDrops(host)
 
 	p.mu.Lock()
 	tokens := p.collectSessionTokensLocked()

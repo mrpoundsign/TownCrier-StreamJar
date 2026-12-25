@@ -711,3 +711,77 @@ func TestReloadInstanceIDAndMonotonicSeq(t *testing.T) {
 	seq2, _ := dr2[0].payload["seq"].(float64)
 	require.Greater(t, seq2, seq1, "reloaded instance seq must exceed previous instance seq")
 }
+
+func TestUpgradeLegacyKVDropsAndEventLogEmoteSpans(t *testing.T) {
+	legacyStore := sessionStoreData{
+		SessionID: 42,
+		Drops: []RecordedDrop{
+			{
+				EventID: "ev-sub", TimestampMs: 2000, Platform: "twitch", Kind: "sub",
+				Tokens: []DropToken{{ID: "ev-sub_0", Platform: "twitch", Kind: "sub", Shape: "star", Glyph: "star", Color: "#9146ff", Accent: "#e9d5ff"}},
+			},
+			{
+				EventID: "ev-giftsub", TimestampMs: 2100, Platform: "twitch", Kind: "gift_sub",
+				Tokens: []DropToken{{ID: "ev-giftsub_0", Platform: "twitch", Kind: "gift_sub", Shape: "box", Glyph: "gift"}},
+			},
+			{
+				EventID: "ev-follow", TimestampMs: 2200, Platform: "tiktok", Kind: "follow",
+				Tokens: []DropToken{{ID: "ev-follow_0", Platform: "tiktok", Kind: "follow", Shape: "heart", Glyph: "heart"}},
+			},
+			{
+				EventID: "ev-cheer", TimestampMs: 2300, Platform: "twitch", Kind: "cheer",
+				Tokens: []DropToken{{ID: "ev-cheer_0", Platform: "twitch", Kind: "cheer", Shape: "gem", Glyph: "gem"}},
+			},
+			{
+				EventID: "ev-kick", TimestampMs: 2400, Platform: "kick", Kind: "gift",
+				Tokens: []DropToken{{ID: "ev-kick_0", Platform: "kick", Kind: "gift", Shape: "hex", Glyph: "gift"}},
+			},
+			{
+				EventID: "ev-tt-gift", TimestampMs: 2500, Platform: "tiktok", Kind: "gift",
+				Tokens: []DropToken{{ID: "ev-tt-gift_0", Platform: "tiktok", Kind: "gift", Shape: "circle", Glyph: "rose"}},
+			},
+		},
+	}
+	rawKV, err := json.Marshal(legacyStore)
+	require.NoError(t, err)
+
+	p := New()
+	h := newMockHostHarness(t, p, map[string][]byte{sessionKVKey: rawKV})
+	h.sessions = []*pluginv1.StreamSessionInfo{
+		{Id: 42, StartedAtUnixMs: 1000, EndedAtUnixMs: 0},
+	}
+	h.logs = []*pluginv1.EventLogEntry{
+		{
+			Id: "ev-earlier-gift", SessionId: 42, CreatedAtUnixMs: 1500, Platform: "tiktok", Kind: "gift",
+			DisplayName: "EarlyFan", RawText: "Galaxy", IsPaidOrEvent: true,
+			EmoteSpans: []*pluginv1.EmoteSpan{{Name: "Galaxy", Url: "https://p16-webcast.tiktokcdn.com/galaxy.png"}},
+		},
+		{
+			Id: "ev-tt-gift", SessionId: 42, CreatedAtUnixMs: 2500, Platform: "tiktok", Kind: "gift",
+			DisplayName: "LaterFan", RawText: "Rose", IsPaidOrEvent: true,
+			EmoteSpans: []*pluginv1.EmoteSpan{{Name: "Rose", Url: "https://p16-webcast.tiktokcdn.com/rose.png"}},
+		},
+	}
+
+	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{}}})
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	require.Len(t, p.drops, 7)
+	require.Equal(t, "ev-earlier-gift", p.drops[0].EventID)
+	require.Contains(t, p.drops[0].Summary, "Galaxy")
+	require.Equal(t, "https://p16-webcast.tiktokcdn.com/galaxy.png", p.drops[0].Tokens[0].ImageURL)
+
+	byID := make(map[string]DropToken, len(p.drops))
+	for _, d := range p.drops {
+		byID[d.EventID] = d.Tokens[0]
+	}
+	require.Equal(t, "platform_twitch", byID["ev-sub"].Glyph)
+	require.Equal(t, "circle", byID["ev-sub"].Shape)
+	require.Equal(t, "platform_twitch", byID["ev-giftsub"].Glyph)
+	require.Equal(t, "gift", byID["ev-giftsub"].Badge)
+	require.Equal(t, "follow", byID["ev-follow"].Glyph)
+	require.Equal(t, "twitch_bit", byID["ev-cheer"].Shape)
+	require.Equal(t, "kick_coin", byID["ev-kick"].Shape)
+	require.Equal(t, "https://p16-webcast.tiktokcdn.com/rose.png", byID["ev-tt-gift"].ImageURL)
+}
