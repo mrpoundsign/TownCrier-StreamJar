@@ -158,16 +158,6 @@ func (p *StreamJarPlugin) OnOverlayStyleChanged(req *pluginv1.OnOverlayStyleChan
 		}
 	}
 
-	var fireAction string
-	if hasSetting(vals, "quick_action") {
-		act := strings.ToLower(strings.TrimSpace(pluginsdk.GetSettingString(vals, "quick_action", "none")))
-		if act != p.lastQuickAction {
-			p.lastQuickAction = act
-			if act != "" && act != "none" {
-				fireAction = act
-			}
-		}
-	}
 	p.mu.Unlock()
 
 	if customChanged {
@@ -179,9 +169,5 @@ func (p *StreamJarPlugin) OnOverlayStyleChanged(req *pluginv1.OnOverlayStyleChan
 	p.persistSettings(cfg)
 	p.broadcastConfig()
 	p.broadcastState()
-
-	if fireAction != "" {
-		p.runQuickAction(fireAction)
-	}
 	return nil
 }

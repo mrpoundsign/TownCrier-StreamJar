@@ -3,7 +3,6 @@ package plugin
 import (
 	"encoding/base64"
 	"encoding/json"
-	"math"
 	"net"
 	"strings"
 	"sync"
@@ -200,41 +199,39 @@ func TestManifestAndCapabilities(t *testing.T) {
 	require.Contains(t, man.GetRequiredCapabilities(), "kv.v1")
 	require.Contains(t, man.GetRequiredCapabilities(), "bot.actions.v1")
 	require.NotContains(t, man.GetRequiredCapabilities(), "eventlog.v1")
+	require.Contains(t, man.GetOptionalCapabilities(), "eventlog.v1")
+	require.Contains(t, man.GetOptionalCapabilities(), "overlay.widgets.v2")
+	require.Contains(t, man.GetOptionalCapabilities(), "capabilities.optional.v1")
 	require.NotContains(t, man.GetRequiredCapabilities(), "ui.v1")
 	require.False(t, man.GetPermissions().GetUiViews())
 	require.Empty(t, man.GetViews())
-	require.Equal(t, uint32(1), man.GetApiVersion().GetMinHostMinor())
-	require.Equal(t, "0.3.0", man.GetMinTowncrierVersion())
+	require.Equal(t, uint32(7), man.GetApiVersion().GetMinHostMinor())
+	require.Equal(t, "0.5.0-beta2", man.GetMinTowncrierVersion())
 	require.Contains(t, man.GetSubscribedEvents(), "like")
 	require.Contains(t, man.GetSubscribedEvents(), "stream_online")
 
 	require.Len(t, man.GetOverlayWidgets(), 1)
 	w := man.GetOverlayWidgets()[0]
 	require.Equal(t, "streamjar", w.GetId())
-	styleKeys := make(map[string]bool, len(w.GetStyleSchema()))
+	styleFields := make(map[string]*pluginv1.SettingField, len(w.GetStyleSchema()))
 	for _, f := range w.GetStyleSchema() {
-		styleKeys[f.GetKey()] = true
-		if f.GetType() == pluginv1.SettingFieldType_SETTING_FIELD_TYPE_NUMBER {
-			require.Equal(t, math.Trunc(f.GetMinValue()), f.GetMinValue(), "slider %s min must be integer", f.GetKey())
-			require.Equal(t, math.Trunc(f.GetMaxValue()), f.GetMaxValue(), "slider %s max must be integer", f.GetKey())
-			require.Equal(t, math.Trunc(f.GetStep()), f.GetStep(), "slider %s step must be integer", f.GetKey())
-			if f.GetDefaultValue() != nil {
-				dv := f.GetDefaultValue().GetNumberVal()
-				require.Equal(t, math.Trunc(dv), dv, "slider %s default must be integer", f.GetKey())
-			}
-		}
+		styleFields[f.GetKey()] = f
 	}
-	for _, wantKey := range []string{"quick_action", "cup_id", "gravity_pct", "bounciness_pct", "token_scale_pct", "drop_height", "drop_impact_mass", "drop_shake_pct", "like_mode", "custom_back_image"} {
-		require.True(t, styleKeys[wantKey], "expected StyleSchema key %q", wantKey)
+	for _, wantKey := range []string{"btn_mixed_burst", "btn_drop_gift_sub", "btn_drop_cheer", "btn_drop_superchat", "btn_fizz_bubbles", "btn_redrop_session", "btn_shake_jar", "btn_empty_jar", "btn_reset_physics", "cup_id", "gravity", "bounciness_pct", "token_scale_pct", "drop_height", "drop_impact_mass", "drop_shake_pct", "like_mode", "overlay_url", "custom_helper_url", "custom_back_image", "custom_front_image"} {
+		require.Contains(t, styleFields, wantKey, "expected StyleSchema key %q", wantKey)
 	}
-	for _, f := range w.GetStyleSchema() {
-		if f.GetKey() == "quick_action" {
-			for _, opt := range f.GetOptions() {
-				require.NotEqual(t, "clear_history", opt.GetValue())
-				require.NotEqual(t, "replay_last", opt.GetValue())
-			}
-		}
-	}
+	require.NotContains(t, styleFields, "quick_action")
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_BUTTON, styleFields["btn_redrop_session"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_INFO, styleFields["overlay_url"].GetType())
+	require.True(t, styleFields["overlay_url"].GetDefaultValue().GetInfoVal().GetCopyable())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_LINK, styleFields["custom_helper_url"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, styleFields["custom_back_image"].GetType())
+	require.Equal(t, pluginv1.SettingFieldType_SETTING_FIELD_TYPE_FILE, styleFields["custom_front_image"].GetType())
+	require.Equal(t, "×", styleFields["gravity"].GetUnit())
+	require.InDelta(t, 0.05, styleFields["gravity"].GetStep(), 0.0001)
+	require.Equal(t, "%", styleFields["bounciness_pct"].GetUnit())
+	require.Equal(t, "px", styleFields["drop_height"].GetUnit())
+	require.Equal(t, "ms", styleFields["redrop_pace_ms"].GetUnit())
 	for _, f := range man.GetGlobalSettingsSchema() {
 		require.NotEqual(t, "btn_clear_history", f.GetKey())
 		require.NotEqual(t, "btn_replay_last", f.GetKey())
@@ -339,6 +336,19 @@ func TestSanitizeCustomImage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "url", kind)
 	require.Equal(t, "https://example.com/cup.png", extURL)
+
+	// Valid host-managed plugin media URL
+	hostMediaURL := "/plugins/" + PluginUUID + "/media/streamjar/custom_back_image?v=abcd1234"
+	kind, _, _, extURL, err = SanitizeCustomImage(hostMediaURL)
+	require.NoError(t, err)
+	require.Equal(t, "url", kind)
+	require.Equal(t, hostMediaURL, extURL)
+
+	// Reject traversal or wrong-plugin media URL
+	_, _, _, _, err = SanitizeCustomImage("/plugins/" + PluginUUID + "/media/../secret")
+	require.Error(t, err)
+	_, _, _, _, err = SanitizeCustomImage("/plugins/com.example.other/media/jar/cup")
+	require.Error(t, err)
 
 	// Reject bad schemes and oversized input
 	_, _, _, _, err = SanitizeCustomImage("file:///etc/passwd")
@@ -578,7 +588,9 @@ func TestSessionPersistenceBubblesRedropAndAutoClear(t *testing.T) {
 	h3.logs = []*pluginv1.EventLogEntry{
 		{Id: "hist1", SessionId: 21, Platform: "twitch", Kind: "sub", DisplayName: "OldSub", IsPaidOrEvent: true},
 	}
-	h3.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{}}})
+	h3.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{
+		SupportedCapabilities: []string{"core.v1", "eventlog.v1"},
+	}}})
 	p3.mu.Lock()
 	p3.lastDrops = nil
 	p3.sessionID = 22
@@ -588,12 +600,24 @@ func TestSessionPersistenceBubblesRedropAndAutoClear(t *testing.T) {
 	histRedrops := h3.eventsByName("redrop")
 	require.NotEmpty(t, histRedrops)
 	require.Equal(t, "last", histRedrops[len(histRedrops)-1].payload["source"])
+
+	// Without eventlog.v1 capability, Event Log fallback is cleanly skipped.
+	p4 := New()
+	h4 := newMockHostHarness(t, p4, nil)
+	h4.sessions = h3.sessions
+	h4.logs = h3.logs
+	h4.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{
+		SupportedCapabilities: []string{"core.v1"},
+	}}})
+	require.Equal(t, 0, p4.TriggerRedrop())
 }
 
 func TestOverlayStyleAndConfigActions(t *testing.T) {
 	p := New()
 	h := newMockHostHarness(t, p, nil)
-	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{}}})
+	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{
+		SupportedCapabilities: []string{"core.v1", "eventlog.v1"},
+	}}})
 
 	// Overlay Designer / OBS & Overlays sync including drop_impact_mass and custom SVG
 	cleanSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 600"><rect x="100" y="150" width="280" height="350" rx="20" fill="#38bdf8" fill-opacity="0.3"/></svg>`
@@ -607,7 +631,6 @@ func TestOverlayStyleAndConfigActions(t *testing.T) {
 	vals = pluginsdk.SetSettingNumber(vals, "drop_shake_pct", 50)
 	vals = pluginsdk.SetSettingBool(vals, "show_collider", true)
 	vals = pluginsdk.SetSettingString(vals, "custom_back_image", cleanSVG)
-	vals = pluginsdk.SetSettingString(vals, "quick_action", "burst")
 	styleResp := h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
 		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: vals},
 	}})
@@ -635,35 +658,18 @@ func TestOverlayStyleAndConfigActions(t *testing.T) {
 	require.Equal(t, CupCustom, spec.ID)
 	require.GreaterOrEqual(t, len(spec.Walls), 4)
 
-	// Edge-triggered quick_action: dragging another slider while quick_action stays "burst" must NOT re-fire!
-	require.Len(t, h.eventsByName("drop"), 1)
-	vals = pluginsdk.SetSettingNumber(vals, "gravity", 2.1)
-	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
-		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: vals},
-	}})
-	require.Len(t, h.eventsByName("drop"), 1, "quick_action must not re-fire on unrelated slider change")
-
-	// Resetting to "none" and picking "shake" triggers shake once
-	vals = pluginsdk.SetSettingString(vals, "quick_action", "none")
-	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
-		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: vals},
-	}})
-	vals = pluginsdk.SetSettingString(vals, "quick_action", "shake")
-	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnOverlayStyleChanged{
-		OnOverlayStyleChanged: &pluginv1.OnOverlayStyleChangedRequest{WidgetId: "streamjar", Values: vals},
-	}})
-	require.Len(t, h.eventsByName("shake"), 1)
-
 	// Record one session event and test all repeatable OnConfigAction buttons
 	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnEvent{OnEvent: &pluginv1.OnEventRequest{
 		Event: &pluginv1.OnEventRequest_StreamEvent{StreamEvent: &pluginv1.StreamEvent{Id: "cfg-ev1", Platform: "twitch", Kind: "sub", DisplayName: "Tester", StreamSessionId: 1}},
 	}}})
-	for _, key := range []string{"btn_mixed_burst", "btn_fizz_bubbles", "btn_shake_jar", "btn_empty_jar", "btn_redrop_session", "btn_reset_physics"} {
+	for _, key := range []string{"btn_mixed_burst", "btn_drop_gift_sub", "btn_drop_cheer", "btn_drop_superchat", "btn_fizz_bubbles", "btn_shake_jar", "btn_empty_jar", "btn_redrop_session", "btn_reset_physics"} {
 		resp := h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_OnConfigAction{
 			OnConfigAction: &pluginv1.OnConfigActionRequest{ActionKey: key},
 		}})
 		require.True(t, resp.GetAck().GetOk(), "config action %s failed", key)
 	}
+	require.NotEmpty(t, h.eventsByName("drop"))
+	require.NotEmpty(t, h.eventsByName("shake"))
 	require.NotEmpty(t, h.eventsByName("bubbles"))
 	require.NotEmpty(t, h.eventsByName("clear"))
 	require.NotEmpty(t, h.eventsByName("redrop"))
@@ -763,7 +769,9 @@ func TestUpgradeLegacyKVDropsAndEventLogEmoteSpans(t *testing.T) {
 		},
 	}
 
-	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{}}})
+	h.send(&pluginv1.HostEnvelope{Payload: &pluginv1.HostEnvelope_Init{Init: &pluginv1.InitRequest{
+		SupportedCapabilities: []string{"core.v1", "eventlog.v1"},
+	}}})
 
 	p.mu.Lock()
 	defer p.mu.Unlock()

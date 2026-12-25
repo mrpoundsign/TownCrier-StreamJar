@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+### Added
+- TownCrier Plugin API `v1.7.0` (`v0.5.0-beta2`+) upgrades:
+  - Declared `optional_capabilities` (`eventlog.v1`, `overlay.widgets.v2`, `capabilities.optional.v1`) and gated Event Log calls on `host.HasCapability("eventlog.v1")`.
+  - Replaced legacy `quick_action` dropdown with native `SETTING_FIELD_TYPE_BUTTON` action buttons across **OBS & Overlays** and **Plugins → Configure**.
+  - Added decimal `gravity` slider with `unit: "×"` and `%`/`px`/`ms` unit suffixes, copyable overlay URL info fields, and clickable Custom Cup Helper link.
+  - Added native `SETTING_FIELD_TYPE_FILE` custom cup image pickers backed by `/plugins/<uuid>/media/...`.
+  - Added live plugin reload handling via `sdk.onReload(...)` in `jar.js`.
+
 ## [0.1.4] - 2026-12-24
 
 ### Fixed
